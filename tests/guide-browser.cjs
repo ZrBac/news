@@ -100,9 +100,15 @@ const book = require(path.resolve(process.env.NEWS_TEST_SITE || "_site", "guide/
       assert(await page.locator('a.guide-link[href="/guide/"]').isVisible());
       await page.locator('a.guide-link[href="/guide/"]').click();
       await page.locator(".guide-entry").first().waitFor();
-      await page.locator("#guide-continue").click();
-      await page.waitForFunction(() => location.hash.startsWith("#entry/") && !!document.querySelector(".entry-body"));
-      assert.equal(await page.locator(".guide-entry").count(), 1);
+      const resume = page.locator("#guide-continue");
+      await resume.waitFor();
+      const target = await resume.getAttribute("href");
+      assert.match(target, /^#entry\/\d+-\d+$/);
+      await resume.click();
+      const entry = page.locator('#guide-results > .guide-entry:only-child[data-entry="' + target.slice(7) + '"]');
+      await entry.locator('details[open] .entry-body[data-loaded="true"]').waitFor();
+      assert.equal(new URL(page.url()).hash, target);
+      assert.match(await entry.locator(".entry-body").innerText(), /备注：/);
       assert.deepEqual(errors, []);
       await context.close();
       console.log(

@@ -170,7 +170,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     assert.equal(await page.locator(".trip-backups").count(),0);
     assert.match(await page.locator("#outing-recommendations").innerText(),/常设去处/);
     await page.locator(".trip-details > summary").first().click();
-    assert.match(await page.locator("#outing-recommendations").innerText(),/常设地点参考/);
+    assert.match(await page.locator("#outing-recommendations").innerText(),/常设地点 · 周末开放与余位待确认/);
     await page.locator('.brand').click();
     await openNewsFilters(page);
     assert(await page.locator('#source-filter').isVisible(), 'news source controls return to their original position');

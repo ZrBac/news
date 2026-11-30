@@ -80,7 +80,7 @@
   }
   useTonightConditions();
   window.addEventListener('tonight-conditions-change', useTonightConditions);
-  window.addEventListener('hashchange', useTonightConditions);
+  window.addEventListener('news-route-change', useTonightConditions);
   panel.open = previous ? previous.open === true : !!(saved || validDraft(draft));
   function persist() {
     writtenAt = Math.max(Date.now(), writtenAt + 1);

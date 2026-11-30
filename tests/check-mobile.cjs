@@ -43,6 +43,7 @@ const server = http.createServer(async (request, response) => {
   try {
     const checks = [
       "section-loading-browser.cjs",
+      "navigation-browser.cjs",
       "brief-browser.cjs",
       "news-coverage-browser.cjs",
       "news-trends-browser.cjs",

@@ -25,6 +25,8 @@ test("Recent listing changes distinguish asking prices from project references",
   const item = {priceBasis:"listing", total:310, firstSeen:"2026-11-28T00:00:00Z",
     history:[{at:"2026-11-29T08:00:00Z", changes:{total:{from:320,to:310}}}]};
   assert.match(H.recentChange(item, now).label, /挂牌降 10 万/);
+  const laterStatus = {at:"2026-11-30T01:00:00Z",changes:{status:{from:"上架",to:"在售"}}};
+  assert.match(H.recentChange({...item,history:[...item.history,laterStatus]},now).label,/挂牌降 10 万/);
   assert.equal(H.recentChange({...item,priceBasis:"project"}, now).label, "来源信息有变化");
   assert.equal(H.recentChange({...item,total:320}, now).label, "来源信息有变化");
   assert.equal(H.recentChange({...item,history:[]}, now).label, "新收录");

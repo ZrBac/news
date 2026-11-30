@@ -613,7 +613,10 @@ class BuildTests(unittest.TestCase):
                 self.assertNotIn('/blog/', (output / 'assets/news/app.js').read_text())
                 self.assertEqual(re.findall(r'<loc>(.*?)</loc>', (output / 'sitemap.xml').read_text()),
                                  ['https://news.example.com/', 'https://news.example.com/games/', 'https://news.example.com/guide/'])
-                self.assertEqual(json.loads((output / 'data/status.json').read_text()),
+                status = json.loads((output / 'data/status.json').read_text())
+                reader = json.loads((output / 'data/reader.json').read_text())
+                self.assertEqual(status.pop('sections'), {k: reader['sections'][k] for k in ('housing', 'exchange')})
+                self.assertEqual(status,
                                  {'updatedAt': '2026-09-24T06:00:00Z', 'newsCheckedAt': '2026-09-24T06:00:00Z'})
                 manifest = json.loads((output / 'manifest.webmanifest').read_text())
                 self.assertEqual(manifest['display'], 'standalone')

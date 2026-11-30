@@ -290,6 +290,10 @@ def build_news_pages(data, output):
         'housing': {k: reader.pop(k) for k in ('housingArticles', 'housingPrices') if k in reader},
         'exchange': {k: reader.pop(k) for k in ('exchangeRates',) if k in reader},
     }
+    housing_source_ids = {a.get('sourceId') for a in sections['housing'].get('housingArticles', [])}
+    sections['housing']['housingSources'] = [
+        {key: source[key] for key in ('id', 'name', 'color') if key in source}
+        for source in reader.get('sources', []) if source.get('id') in housing_source_ids]
     sections['local']['editorial'] = {k: editorial.pop(k) for k in
         ('trip', 'tonight', 'tonightHome', 'placeCatalog', 'research') if k in editorial}
     # The reader uses the research timestamp and status. Source material for
@@ -311,6 +315,7 @@ def build_news_pages(data, output):
         extras.update({a['id']:a for a in rows if a['id'] not in known})
     reader.update(readingLists=lists, extraArticles=list(extras.values()))
     (output / 'data/reader.json').write_text(json.dumps(reader, ensure_ascii=False, separators=(',', ':')) + '\n')
+    return reader['sections']
 
 
 def main():
@@ -461,7 +466,7 @@ def main():
                             data.get('exchangeRates') or json.loads((ROOT / 'news/exchange-rates.json').read_text()))
     (output / 'data/exchange.json').write_text(json.dumps(data['exchangeRates'], ensure_ascii=False, separators=(',', ':')) + '\n')
     (output / 'data/news.json').write_text(json.dumps(data, ensure_ascii=False, separators=(',', ':')) + '\n')
-    build_news_pages(data, output)
+    sections = build_news_pages(data, output)
     from outing_now import build as build_outing_now
     build_outing_now(data, ROOT, output)
     # A tiny health file avoids downloading and parsing the entire archive in Workers.
@@ -470,6 +475,7 @@ def main():
         raise SystemExit('News timestamp must include a timezone')
     (output / 'data/status.json').write_text(json.dumps({
         'updatedAt': updated_at, 'newsCheckedAt': data.get('newsCheckedAt', updated_at),
+        'sections': {key: sections[key] for key in ('housing', 'exchange')},
         **({'siteRevision': os.environ['SITE_COMMIT']} if os.environ.get('SITE_COMMIT') else {})}) + '\n')
     items = ''.join(f'<item><title>{escape(a["title"])}</title><link>{escape(a["url"])}</link><guid>{escape(a["url"])}</guid><pubDate>{format_datetime(datetime.fromisoformat(a["publishedAt"].replace("Z", "+00:00")))}</pubDate><description>{escape(a["excerpt"])}</description></item>' for a in data['articles'][:50])
     (output / 'news.xml').write_text('<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>资讯</title><link>' + site_url('/') + '</link><description>综合热点与 AI 科技资讯。摘要来自原始资讯源。</description>' + items + '</channel></rss>')

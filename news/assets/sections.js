@@ -4,11 +4,12 @@
   const assets = new Map();
   const preloadHints = new Map();
   const packets = new Map();
+  const assetJobs = new Map();
   const active = new WeakMap();
   const stale = new WeakMap();
   const keys = {
     local: ["weekendArticles", "weekendGuide", "eveningWeather", "placeUpdates", "editorial"],
-    housing: ["housingArticles", "housingPrices"], exchange: ["exchangeRates"]
+    housing: ["housingArticles", "housingPrices", "housingSources"], exchange: ["exchangeRates"]
   };
   function asset(url) {
     if (!assets.has(url)) {
@@ -44,8 +45,20 @@
     if (navigator.serviceWorker) navigator.serviceWorker.ready.then(reg =>
       reg.active?.postMessage({type:"CACHE_SECTION", section:view})).catch(() => {});
   }
+  function assetsFor(view) {
+    if (!assetJobs.has(view)) {
+      const job = scripts(view).then(() => { assetJobs.set(view, null); },
+        error => { assetJobs.delete(view); throw error; });
+      assetJobs.set(view, job);
+    }
+    return assetJobs.get(view);
+  }
+  function validPath(view, path) {
+    return typeof path === "string" && path.startsWith("/data/" + view + ".") &&
+      /^\/data\/[a-z]+\.[a-f0-9]{16}\.json$/.test(path);
+  }
   async function packet(view, path, request) {
-    if (!path.startsWith("/data/" + view + ".") || !/^\/data\/[a-z]+\.[a-f0-9]{16}\.json$/.test(path))
+    if (!validPath(view, path))
       throw new Error("栏目地址无效");
     if (!packets.has(path)) {
       const job = (async () => {
@@ -73,7 +86,7 @@
     if (navigator.onLine && old.delete(view)) jobs.delete(view);
     if (!jobs.has(view)) {
       const path = data.sections?.[view];
-      const job = Promise.all([scripts(view), path ? packet(view, path, request) : null]).then(([, result]) => {
+      const job = Promise.all([assetsFor(view), path ? packet(view, path, request) : null]).then(([, result]) => {
         const section = result?.value;
         if (result && result.path !== path) old.add(view);
         if (section) for (const key of keys[view]) {
@@ -98,5 +111,5 @@
       for (const key of ["trip","tonight","tonightHome","placeCatalog","research"]) delete snapshot.editorial[key];
     return snapshot;
   }
-  window.NewsSections = {prepare, newsSnapshot, isStale: (view, data) => stale.get(data)?.has(view)};
+  window.NewsSections = {prepare, assetsFor, validPath, newsSnapshot, isStale: (view, data) => stale.get(data)?.has(view)};
 })();

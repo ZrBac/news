@@ -263,6 +263,16 @@
 .watch-community p { margin: 6px 0; }
 .watch-community ul { padding-left: 20px; }
 .candidate-focus { color: var(--accent); font-size: 12px; line-height: 1.6; }
+.candidate-group { border-bottom: 1px solid var(--line); }
+.candidate-group > summary, .candidate-changes summary { padding: 12px 0; cursor: pointer; }
+.candidate-group > summary span, .candidate-changes small { color: var(--muted); font-size: .82rem; }
+.candidate-group > summary span { display: block; margin: 4px 0 0 1.25em; }
+.candidate-group .home-candidates { padding-bottom: 12px; }
+.candidate-changes { margin: 16px 0; }
+.candidate-changes h3 { margin: 0 0 6px; font-size: 1rem; }
+.candidate-changes ul { list-style: none; padding: 0; margin: 0; }
+.candidate-changes li { display: flex; gap: 6px 12px; align-items: baseline; flex-wrap: wrap; padding: 4px 0; }
+.candidate-changes button { text-align: left; }
 #candidate-more {
   display: block;
   margin: 20px auto;

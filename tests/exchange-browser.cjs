@@ -109,6 +109,11 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     await page.evaluate(() => window.homeCandidatesReady);
     await page.locator('[data-filter="exchange"]').click();
     await page.locator(".fx-value").waitFor();
+    // News opened online is also available for later offline reading.
+    await page.locator('[data-filter="all"]').click();
+    await page.locator("#articles .article").first().waitFor();
+    await page.locator('[data-filter="exchange"]').click();
+    await page.locator(".fx-value").waitFor();
     await context.setOffline(true);
     await page.reload();
     await page.locator(".fx-value").waitFor();
@@ -180,7 +185,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
               .toISOString()
               .slice(0, 10)),
         );
-      await ctx.route("**/data/reader.json*", (r) => r.fulfill({ json: data }));
+      await ctx.route(/\/data\/exchange\.[a-f0-9]{16}\.json$/, r => r.fulfill({json:{exchangeRates:data.exchangeRates}}));
       const tab = await ctx.newPage();
       await tab.goto(base + "/#exchange");
       await tab.locator(".fx-summary").waitFor();

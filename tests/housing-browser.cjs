@@ -201,8 +201,8 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     ];
     fixture.housingPrices.market.cric.periodStart = "2020-01-01";
     fixture.housingPrices.market.cric.periodEnd = "2020-01-31";
-    await stalePage.route("**/data/reader.json*", (route) =>
-      route.fulfill({ json: fixture }),
+    await stalePage.route(/\/data\/housing\.[a-f0-9]{16}\.json$/, (route) =>
+      route.fulfill({json: {housingPrices:fixture.housingPrices, housingArticles:fixture.housingArticles}}),
     );
     await stalePage.goto(base + "/#housing-market");
     await stalePage.evaluate(() => window.newsInitialLoad);

@@ -326,7 +326,8 @@ span[data-icon] {
   margin-top: 25px;
   margin-bottom: 40px;
 }
-.main-layout.outings-view {
+.main-layout.outings-view,
+.main-layout.tool-view {
   display: block;
   max-width: 880px;
   margin-left: auto;
@@ -891,17 +892,8 @@ span[data-icon] {
   color: var(--muted);
   margin: 5px 0 0;
 }
-.sidebar-section,
-.source-card {
+.sidebar-section {
   margin-top: 27px;
-}
-.source-badges {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 9px 12px;
-  margin: 15px 0 18px;
-  font-size: 12px;
-  color: var(--secondary);
 }
 .footer {
   max-width: 1104px;

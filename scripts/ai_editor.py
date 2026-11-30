@@ -37,7 +37,7 @@ RESEARCH_TOPICS = (
     '下班后的晚间活动：优先杭州西湖区、余杭区、五常与未来科技城，找今天及未来三天20点后开始、22点前结束的成人工作坊、放映、小剧场、夜间体验。facts.date逐字摘录同一天的年月日和开始/结束时刻，不把日间活动当晚场；无明确时段则不收录为晚间安排。',
     '雨天室内体验：分别找成人手作课程、工作坊、互动喜剧/话剧、独立放映、具体新展。优先本周末可参与的体验，避免全部都是展会或阅读。',
     '市集与季节体验：分别找生活方式市集、咖啡美食节、秋季限定体验、成人可参与的活动；核对具体地点和活动日期。',
-    '户外新安排：分别找杭州及周边轻松爬山、休闲骑行、营地近期活动、临时管制；露营核对停车、搬运和卡式炉条件。',
+    '户外新安排：分别找杭州及周边轻松爬山、休闲骑行、营地近期活动、临时管制；露营优先找带适用日期的营地公告，逐字摘录停车到营位距离和指定区域允许卡式炉做饭的原文，保留场地名称。',
     '场馆排期：逐一查主办方与剧场官网，找本周末仍可参与的话剧、喜剧、独立放映、手作工作坊；允许最近120天发布的有效排期，别只看最近新闻。',
 )
 RATES = {'gpt-6-luna': (0.10, 0.50), 'gpt-6.1-sol': (2.00, 10.00)}
@@ -428,6 +428,44 @@ def discovery_current(article, now):
             and info['start'] <= str(end) and info['end'] >= str(now.astimezone(news.BEIJING).date()))
 
 
+def camping_access(article, body, now):
+    """Accept dated, site-specific arrangements. Re-reading old copy cannot renew them."""
+    info = article['outing']
+    published = news.parse_date(article.get('publishedAt'))
+    if (article.get('sourceTimeBasis') == 'verified' or not published or
+            not timedelta(0) <= now - published < timedelta(days=30) or
+            not info.get('start') or not info.get('end') or info.get('cancelled')):
+        return None
+    facts = article.get('facts', [])
+    parking = [f['text'] for f in facts if f['kind'] == 'parking' and
+               re.search(r'车停(?:在)?(?:帐篷|营位|营地)旁|车可直达营位|停车后.{0,10}(?:少量搬运|步行(?:约|不到|不超过|最多|仅需|只需)?\s*(?:几步|(?:[1-9]\d?|100)\s*米)(?!以上))', f['text'])]
+    stove = [f['text'] for f in facts if f['kind'] == 'stove' and
+             re.search(r'(?:指定|烹饪|炊事|用餐|用火)[^。；]{0,8}区[^。；]{0,14}(?:可|允许)[^。；]{0,8}卡式炉[^。；]{0,10}(?:做饭|烹饪|烹煮|煮食)', f['text'])]
+    if not parking or not stove:
+        return None
+    names = [info.get('venue'), info.get('eventName')]
+    # Require the name and both quotes in the same short notice and reject
+    # restrictions there, including negation omitted from an extracted quote.
+    for name in filter(None, names):
+        if len(name) < 4:
+            continue
+        for match in re.finditer(re.escape(name), body):
+            passage = body[match.start():match.end()+260]
+            if re.search(r'严禁|禁止|不得|不(?:可|能|允许)|暂停|封闭|封山|待确认|需咨询', passage):
+                continue
+            for carry in parking:
+                for cooking in stove:
+                    # A guide can list several camps on one page. Both conditions
+                    # must be in this venue's sentence, or each explicitly name it.
+                    sentence = re.split(r'[。！？\n]', passage, maxsplit=1)[0]
+                    if (carry in sentence and cooking in sentence or
+                            name in carry and name in cooking and carry in passage and cooking in passage):
+                        return {'parking': carry, 'stove': cooking, 'url': article['url'],
+                                'publishedAt': article['publishedAt'], 'checkedAt': news.iso(now),
+                                'start': info['start'], 'end': info['end']}
+    return None
+
+
 def validate_discovery(item, urls, body, places, now):
     url = item.get('url', '')
     if not trusted_url(url) or url.split('#')[0] not in urls:
@@ -497,6 +535,8 @@ def validate_discovery(item, urls, body, places, now):
             return None
         record['sourceTimeBasis'] = 'verified'
     record['outing'] = info
+    if access := camping_access(record, body, now):
+        info['campingAccess'] = access
     return record if discovery_current(record, now) else None
 
 
@@ -525,6 +565,9 @@ def recheck_discoveries(previous, now, get=get_source):
                 info['cancelled'] = True
             article['sourceStatus'] = 'verified'
             article['verifiedAt'] = news.iso(now)
+            info.pop('campingAccess', None)
+            if access := camping_access(article, body, now):
+                info['campingAccess'] = access
         except Exception:
             article['sourceStatus'] = 'unavailable'
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
@@ -740,6 +783,9 @@ def suitable(candidate, day, weather):
         return False
     if candidate.get('start') and not candidate['start'] <= day <= candidate['end']:
         return False
+    access = candidate.get('campingAccess')
+    if access and not access['start'] <= day <= access['end']:
+        return False
     if candidate.get('setting', 'indoor' if candidate['type'] == 'rainy' else 'unknown') != 'indoor' and (forecast['code'] in (95, 96, 99) or forecast['windKmh'] >= 30
             or forecast['rainProbability'] >= 60 or forecast['rainMm'] >= 3 or forecast['code'] >= 51):
         return False
@@ -749,6 +795,15 @@ def suitable(candidate, day, weather):
 def trip_candidates(data, places, discoveries, now, profile=None):
     result = []
     updates = data.get('placeUpdates', {}).get('places', {})
+    def access_from(article):
+        proof = article.get('outing', {}).get('campingAccess')
+        if not proof or article.get('sourceStatus') != 'verified' or article.get('outing', {}).get('cancelled'):
+            return None
+        for field, days in [('publishedAt', 30), ('checkedAt', 7)]:
+            stamp = news.parse_date(proof.get(field))
+            if not stamp or not timedelta(0) <= now - stamp < timedelta(days=days):
+                return None
+        return proof
     for place in places:
         if place.get('dynamic') and (place.get('sourceStatus') != 'verified' or not news.parse_date(place.get('verifiedAt')) or now-news.parse_date(place['verifiedAt']) > timedelta(days=7)):
             continue
@@ -758,9 +813,17 @@ def trip_candidates(data, places, discoveries, now, profile=None):
         recent = [a for a in recent if news.parse_date(a.get('publishedAt'))
                   and now - timedelta(days=30) <= news.parse_date(a['publishedAt']) <= now]
         text = ' '.join(p['text'] for p in place['paragraphs'])
+        access = None
+        if place['group'] == 'camping' or re.search(r'露营|营地|野营', place['name']):
+            access = next((a for row in recent if place['id'] in row.get('placeIds', [])
+                           and any(alias in row.get('outing', {}).get('venue', '') for alias in place.get('aliases', []))
+                           and (a := access_from(row))), None)
+            if not access:
+                continue
         closed = any(CLOSED.search(a['title'] + ' '.join(f['text'] for f in a.get('facts', []) if f['kind'] == 'closure')) for a in recent)
         result.append({'id': 'place:' + place['id'], 'placeId': place['id'], 'name': place['name'],
             'area': place['area'], 'type': place['group'], 'details': text[:650],
+            **({'campingAccess': access} if access else {}),
             'reviewedOn': place['reviewedOn'], 'addedAt': place.get('addedAt'), 'verifiedAt': place.get('verifiedAt'), 'dynamic': place.get('dynamic', False), 'region': place_region(place['area'] + place['name']),
             'sources': references[:2], 'news': [{'title': a['title'], 'url': a.get('originalUrl') or a['url'], 'publishedAt': a['publishedAt']} for a in recent[:2]],
             'setting': 'indoor' if place['group'] == 'rainy' else 'outdoor', 'discovery': False,
@@ -777,7 +840,13 @@ def trip_candidates(data, places, discoveries, now, profile=None):
         if EXCLUDED.search(article['title']):
             continue
         name = info.get('eventName') or article['title']
+        access = None
+        if info['type'] == 'camping' or re.search(r'露营|营地|野营', name + article['title']):
+            access = access_from(article)
+            if not access:
+                continue
         result.append({'id': outing_profile.event_key(name, info['start'], info['end'], info.get('venue', '')),
+            **({'campingAccess': access} if access else {}),
             'articleId': article['id'], 'name': name, 'discovery': True,
             'type': info['type'], 'area': info.get('venue', ''), 'details': article.get('excerpt', '')[:450],
             'setting': info.get('setting', 'unknown'), 'novelty': info['novelty'], 'bookingUrl': info.get('bookingUrl', ''),
@@ -935,7 +1004,9 @@ def apply_results(data, editorial, records, now):
             existing[article['url']] = article
         else:
             existing[article['url']]['facts'] = article.get('facts', [])
-            existing[article['url']].setdefault('outing', {}).update(article.get('outing', {}))
+            outing = existing[article['url']].setdefault('outing', {})
+            outing.pop('campingAccess', None)
+            outing.update(article.get('outing', {}))
             for key in ('verifiedAt', 'sourceStatus', 'sourceCheckedAt', 'sourceTimeBasis'):
                 if key in article:
                     existing[article['url']][key] = article[key]

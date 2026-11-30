@@ -161,11 +161,9 @@ async function readBook(page) {
     await page.evaluate(() =>
       window.homeCandidatesReady,
     );
-    assert.equal(
-      await page.locator(".candidate-card").count(),
-      12,
-      "new entrance works while the old worker is still active",
-    );
+    const groupCount = await page.locator(".candidate-group").count();
+    const listingCount = await page.locator(".candidate-card").count();
+    assert(groupCount > 0 && listingCount >= groupCount, "new entrance groups listings under the old worker");
     assert.deepEqual(
       await readBook(page),
       book,
@@ -194,7 +192,7 @@ async function readBook(page) {
       await page.locator("#prepare-offline").textContent(),
       "重新检查",
     );
-    assert.equal(await page.locator(".candidate-card").count(), 12);
+    assert.equal(await page.locator(".candidate-card").count(), listingCount);
     blockInstall = false;
     await page.locator("#prepare-offline").click();
     await waitForBrowser(page, async () => {
@@ -237,7 +235,7 @@ async function readBook(page) {
     );
     assert.equal(
       await page.locator(".candidate-card").count(),
-      12,
+      listingCount,
       "new entrance also has an offline fallback after updating",
     );
     assert.deepEqual(

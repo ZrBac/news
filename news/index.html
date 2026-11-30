@@ -87,7 +87,7 @@
     <a href="#section-title" class="skip-link">跳到当前栏目</a>
     <header class="header">
       <div class="header-inner">
-        <a class="brand" href="#all" aria-label="资讯首页"
+        <a class="brand" href="#brief" aria-label="资讯首页"
           ><span class="brand-name">资讯</span></a
         >
         <div class="header-actions">
@@ -180,6 +180,7 @@
           <details id="outing-library" hidden>
             <summary>自己找地方 <span id="outing-library-count" class="trip-note"></span></summary>
             <div id="outing-library-content"></div>
+            <div id="outing-library-updates" hidden></div>
           </details>
           <div id="outing-catalog-heading" class="outing-section-heading" hidden>
             <h2>地点库</h2>
@@ -306,7 +307,6 @@
             aria-label="周末玩法筛选"
             hidden
           ></section>
-          <div id="outing-library-updates" hidden></div>
           <section id="outing-places" aria-labelledby="outing-places-title" hidden>
             <div class="outing-section-heading">
               <h2 id="outing-places-title">按玩法找地方</h2>
@@ -444,11 +444,6 @@
             </div>
             <ol id="tech-list" class="side-list"></ol>
           </section>
-          <section class="source-card">
-            <div class="sidebar-heading"><h2>订阅来源</h2></div>
-            <div id="source-badges" class="source-badges"></div>
-            <button id="about-trigger" class="text-button">关于本站</button>
-          </section>
         </aside>
       </div>
     </main>
@@ -456,7 +451,7 @@
       <span class="copyright">© <span id="year">2026</span> ZrBac</span>
       <div class="footer-links">
         <a href="/news.xml">RSS</a>
-        <button id="footer-sources">资讯来源</button>
+        <button id="about-trigger">关于本站</button>
         <button id="install-app">安装到桌面</button>
         <a
           href="https://github.com/ZrBac/news"

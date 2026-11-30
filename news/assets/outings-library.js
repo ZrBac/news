@@ -6,6 +6,10 @@
   const excluded = new RegExp([rules.excluded,rules.noise].filter(Boolean).join('|') || '(?!)','i');
   let current = [], lastSignature = '';
   function safe(value) { try { const u = new URL(value); return u.protocol === 'https:' && !u.username && !u.password ? u.href : ''; } catch (_) { return ''; } }
+  function newlyAdded(place, now = Date.now()) {
+    const age = now - Date.parse(place.addedAt);
+    return !!place.dynamic && age >= 0 && age < 14 * 86400000;
+  }
   function controls(p) {
     const status = window.OutingProfile?.snapshot().records.find(r=>r.id==='place:'+p.id)?.status;
     return `<div class="trip-feedback place-feedback">${Object.entries({want:'想去',visited:'去过',dismiss:'不感兴趣'}).map(([key,label])=>`<button class="text-button" data-place-feedback="${key}" aria-pressed="${status===key}">${label}</button>`).join('')}</div>`;
@@ -14,7 +18,7 @@
     const paragraphs = Array.isArray(p.paragraphs)?p.paragraphs:[];
     return `<span class="place-area">${esc(p.area)}</span><h3>${esc(p.name)}</h3><p>${esc(paragraphs[0]?.text)}</p>
       <details class="place-details"><summary>地点条件与来源</summary>${paragraphs.slice(1).map(x=>`<p>${esc(x.label)}${esc(x.text)}</p>`).join('')}
-      <p class="place-note">新收录的常设地点；营业、课程、费用与用炉条件以场地方当天确认为准。</p>
+      <p class="place-note">常设地点资料，出发前请向场地方确认开放安排。</p>
       <div class="place-links">${(p.links||[]).filter(l=>safe(l.url)).map(l=>`<a href="${esc(safe(l.url))}" target="_blank" rel="noopener noreferrer">${esc(l.label)} ↗</a>`).join('')}</div>
       <p class="place-reviewed">来源核对 ${esc(p.reviewedOn)}${p.sourceStatus!=='verified'?' · '+esc({closed:'来源有停用提示，暂不推荐',changed:'来源内容有变化，暂不推荐',unavailable:'来源暂不可读，暂不推荐'}[p.sourceStatus]||'本次未完成复核'):''}</p>
       <div class="place-updates" data-place-updates></div></details>${controls(p)}`;
@@ -25,7 +29,7 @@
     const dynamic = (catalog.places || []).filter(p=>p && /^auto-[a-f0-9]{16}$/.test(p.id) && ['rainy','camping','hiking','cycling'].includes(p.group) && !excluded.test(p.name) && Array.isArray(p.links));
     current = base.concat(dynamic);
     const profile = window.OutingProfile?.snapshot().records || [];
-    const signature = JSON.stringify([catalog,updates,profile.map(r=>[r.id,r.status])]);
+    const signature = JSON.stringify([catalog,updates,dynamic.filter(p=>newlyAdded(p)).map(p=>p.id),profile.map(r=>[r.id,r.status])]);
     if(signature === lastSignature) return;
     lastSignature = signature;
     document.querySelectorAll('[data-dynamic-place]').forEach(node=>{if(!dynamic.some(p=>p.id===node.dataset.placeId))node.remove();});
@@ -59,7 +63,7 @@
       const list=document.querySelector(`#${group}-list`);
       current.filter(p=>p.group===group).sort(compare).forEach(p=>{const node=document.querySelector(`[data-place-id="${p.id}"]`);if(node)list.append(node);});
     }
-    const recent=dynamic.filter(p=>Date.now()-Date.parse(p.addedAt)<14*86400000).slice(0,6);
+    const recent=dynamic.filter(p=>newlyAdded(p)).slice(0,6);
     const changes=current.map(p=>({p,item:updates[p.id]?.items?.[0]})).filter(x=>x.item && Date.now()-Date.parse(x.item.publishedAt)<30*86400000).sort((a,b)=>Date.parse(b.item.publishedAt)-Date.parse(a.item.publishedAt)).slice(0,3);
     const panel=document.querySelector('#outing-library-updates');panel.hidden=!recent.length&&!changes.length;
     const open=panel.querySelector('details')?.open;
@@ -77,5 +81,5 @@
     const p=current.find(p=>p.id===button.closest('[data-place-id]').dataset.placeId);if(!p)return;
     window.OutingProfile.mark({id:'place:'+p.id,name:p.name,area:p.area,url:p.links?.find(l=>!l.url.includes('uri.amap.com'))?.url},button.dataset.placeFeedback);
   });
-  window.OutingLibrary={render,excluded,places:()=>current,articleRecord,safe};
+  window.OutingLibrary={render,excluded,newlyAdded,places:()=>current,articleRecord,safe};
 })();

@@ -62,7 +62,8 @@ const base = process.env.NEWS_BASE_URL;
     // One slow dependency must neither serialize the remaining downloads nor
     // expose the listing filters before their event handlers are installed.
     const cold = await browser.newContext({serviceWorkers:"block"});
-    const slow = await cold.newPage();
+    const slow = await cold.newPage(), coldReads = [];
+    slow.on("request", r => coldReads.push(new URL(r.url()).pathname));
     let release;
     const gate = new Promise(resolve => { release = resolve; });
     await slow.route(/\/housing-form\.[a-f0-9]{12}\.js$/, async route => { await gate; await route.continue(); });
@@ -74,7 +75,25 @@ const base = process.env.NEWS_BASE_URL;
     } finally { release(); }
     await slow.locator("#candidate-community").waitFor();
     assert(await slow.locator("#candidate-community").evaluate(() => !!window.homeCandidatesReady));
+    await slow.evaluate(() => window.homeCandidatesReady);
+    assert(coldReads.includes("/data/home-candidates.json"));
+    assert(!coldReads.some(p => p === "/data/reader.json" || /\/data\/housing\.[a-f0-9]/.test(p)), "closed market needs only the listings");
+    await slow.locator("#housing-market-panel > summary").click();
+    await slow.locator(".price-card").first().waitFor();
+    assert.equal(coldReads.filter(p => /\/data\/housing\.[a-f0-9]/.test(p)).length,1);
+    assert(!coldReads.includes("/data/reader.json"));
     await cold.close();
+    const fx = await browser.newContext({serviceWorkers:"block"});
+    const fxPage = await fx.newPage(), fxReads = [];
+    fxPage.on("request", r => fxReads.push(new URL(r.url()).pathname));
+    await fxPage.goto(base + "/#exchange");
+    await fxPage.locator(".fx-value").waitFor();
+    assert.deepEqual(fxReads.filter(p => p.startsWith("/data/")).sort(),
+      ["/data/status.json",fxReads.find(p => /\/data\/exchange\.[a-f0-9]/.test(p))].sort());
+    await fxPage.locator("#sources-trigger").click();
+    await fxPage.locator("#dialog-content a[href]").first().waitFor();
+    assert(fxReads.includes("/data/reader.json"), "source information is available on demand");
+    await fx.close();
     console.log("Section loading passed: news-only first visit, deep links, folded market, offline sections and older saved rates.");
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

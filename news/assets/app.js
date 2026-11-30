@@ -483,7 +483,8 @@
     if (article.sourceId === "hot-discovery" && article.title.includes(" - "))
       return { name: article.title.slice(article.title.lastIndexOf(" - ") + 3).trim() + " · 热榜补充" };
     return (
-      state.data?.sources.find((s) => s.id === article.sourceId) || {
+      state.data?.sources.find((s) => s.id === article.sourceId) ||
+      state.data?.housingSources?.find((s) => s.id === article.sourceId) || {
         name: article.sourceName || article.sourceId,
       }
     );
@@ -981,9 +982,8 @@
   }
   function renderHousingPrices() {
     const panel = $("#housing-prices");
-    const active = state.view === "housing";
+    const active = state.view === "housing" && $("#housing-market-panel").open;
     panel.hidden = !active;
-    $("#news-content").classList.toggle("housing-view", active);
     if (!active) {
       panel.innerHTML = "";
       return;
@@ -1084,7 +1084,8 @@
       : titles[state.view] || titles.all) + " · 资讯";
     const outings = state.view === "local";
     $(".filter-tabs").hidden = outings;
-    $(".sidebar").hidden = outings;
+    $(".sidebar").hidden = outings || toolView();
+    $(".main-layout").classList.toggle("tool-view", toolView());
     $(".main-layout").classList.toggle("outings-view", outings);
     $(".update-bar").hidden = outings;
     $("#outing-news-panel").hidden = !outings;
@@ -1097,17 +1098,19 @@
       else el.removeAttribute("aria-current");
     });
     const data = state.data, view = state.view;
-    const preparing = window.NewsSections.prepare(view, data, requestJSON);
-    $("#housing-market-panel").hidden = $("#housing-listings").hidden = view !== "housing" || !data || !!preparing;
+    const housing = view === "housing", marketOpen = housing && $("#housing-market-panel").open;
+    const housingAssets = housing && window.NewsSections.assetsFor("housing");
+    const preparing = housingAssets || ((!housing || marketOpen) && window.NewsSections.prepare(view, data, requestJSON));
+    $("#housing-market-panel").hidden = $("#housing-listings").hidden = !housing || !!housingAssets;
     const progress = $("#section-progress");
-    const staleSection = window.NewsSections.isStale(view, data);
+    const staleSection = (!housing || marketOpen) && window.NewsSections.isStale(view, data);
     progress.hidden = !preparing && !staleSection;
     if (staleSection) progress.textContent = "当前离线，显示上次打开此栏目的资料。";
     $("#outing-records").hidden = !outings || !!preparing;
     $("#tonight-plans").hidden = !outings || state.outingMode !== "tonight" || !!preparing;
     $("#outing-recommendations").hidden = !outings || !!preparing;
-    $("#housing-prices").hidden = view !== "housing";
-    $("#exchange-rates").hidden = view !== "exchange";
+    $("#housing-prices").hidden = !marketOpen || !data;
+    $("#exchange-rates").hidden = view !== "exchange" || !data;
     $("#news-content").classList.toggle("housing-view", view === "housing");
     $("#news-content").classList.toggle("exchange-view", view === "exchange");
     $("#articles").hidden = !!preparing;
@@ -1119,14 +1122,18 @@
       if (pendingView !== preparing) {
         pendingView = preparing;
         preparing.then(() => {
-          if (state.data === data && state.view === view) { validateData(data); render(); ensureArticles(); }
+          if (pendingView === preparing && state.view === view) {
+            if (state.data) validateData(state.data);
+            render(); ensureArticles();
+          }
         }, () => {
-          if (state.data !== data || state.view !== view) return;
+          if (pendingView !== preparing || state.view !== view) return;
           progress.innerHTML = '栏目暂未加载。<button class="text-button" data-retry-section>重试</button>';
         });
       }
       return;
     }
+    pendingView = null;
     if (outings && !data) return;
     window.NewsTonight?.render(state.data || {}, state, formatTime);
     $$("[data-view]").forEach((el) => {
@@ -1256,10 +1263,45 @@
     $("#list-end").hidden =
       partial || !articles.length || articles.length > state.limit;
   }
-  function route(scroll = false) {
+  const entryId = () => Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
+  const entryKey = "news-reading-positions-v1";
+  let entries = new Map();
+  try { entries = new Map(JSON.parse(sessionStorage.getItem(entryKey) || "[]")); } catch {}
+  let activeEntry, activeHash, navigation = 0, restoreScroll = 0;
+  for (const type of ["pointerdown", "touchstart", "wheel", "keydown"])
+    window.addEventListener(type, () => { restoreScroll = 0; }, {passive:true});
+  if ("scrollRestoration" in history) history.scrollRestoration = "manual";
+  function savePosition() {
+    if (!activeEntry) return;
+    const {query, source, date, filter, limit, housingLimit, outingType, outingKind, outingRange, outingFiltersOpen} = state;
+    const visible = $$("#articles [data-article-id]").find(el => {
+      const box = el.getBoundingClientRect(); return box.bottom > 0 && box.top < innerHeight;
+    });
+    entries.set(activeEntry, {hash:activeHash, query, source, date, filter, limit, housingLimit,
+      outingType, outingKind, outingRange, outingFiltersOpen, dateOpen:!$("#date-panel").hidden,
+      marketOpen:$("#housing-market-panel").open, y:window.scrollY,
+      anchor:visible?.dataset.articleId, top:visible?.getBoundingClientRect().top,
+      articleDetails:$$("#articles details[open]").map(el => [el.closest("[data-article-id]")?.dataset.articleId, el.className])});
+    if (entries.size > 30) entries.delete(entries.keys().next().value);
+    try { sessionStorage.setItem(entryKey, JSON.stringify([...entries])); } catch {}
+  }
+  function navigate(hash, scroll = false, filters = null) {
+    savePosition();
+    if (hash !== location.hash) history.pushState({newsEntry:entryId()}, "", hash);
+    route(scroll, null, filters);
+  }
+  function route(scroll = false, restored = null, filters = null, initial = false) {
+    const ticket = ++navigation;
+    restoreScroll = restored ? ticket : 0;
+    activeHash = location.hash;
+    activeEntry = history.state?.newsEntry;
+    if (!activeEntry) {
+      activeEntry = entryId();
+      history.replaceState({...history.state, newsEntry:activeEntry}, "");
+    }
     const hash = location.hash === "#tonight" ? "local" :
       location.hash === "#housing-market" ? "housing" : location.hash.slice(1);
-    $("#housing-market-panel").open = location.hash === "#housing-market";
+    $("#housing-market-panel").open = restored ? !!restored.marketOpen : location.hash === "#housing-market";
     if (hash === "news-content" || hash === "section-title") {
       if (!state.data) return;
       render();
@@ -1312,20 +1354,65 @@
     state.query = "";
     state.source = "all";
     state.date = state.view === "brief" ? dayOf(Date.now()) : "";
-    $("#search").value = "";
-    $("#source-filter").value = "all";
+    const position = restored || filters;
+    if (position) {
+      state.query = position.query;
+      state.source = position.source;
+      state.date = position.date;
+    }
+    if (restored) {
+      for (const key of ["filter", "limit", "housingLimit", "outingType", "outingKind", "outingRange", "outingFiltersOpen"])
+        state[key] = restored[key];
+    }
+    $("#search").value = state.query;
+    $("#source-filter").value = state.source;
     $("#date-filter").value = state.date;
     const showDate =
       state.view === "brief" &&
       !window.matchMedia("(max-width: 760px)").matches;
-    $("#date-panel").hidden = !showDate;
-    $("#date-trigger").setAttribute("aria-expanded", showDate);
+    const dateOpen = position ? position.dateOpen : showDate;
+    $("#date-panel").hidden = !dateOpen;
+    $("#date-trigger").setAttribute("aria-expanded", String(dateOpen));
+    if (!toolView() && state.view !== "saved" && state.data?.toolOnly) state.data = null;
     render();
+    const loaded = initial || !state.data || (!toolView() && state.data.toolOnly) ? load({checkVersion:true}) : Promise.resolve(true);
+    window.dispatchEvent(new Event("news-route-change"));
     ensureArticles();
-    if (scroll)
-      $("#news-content").scrollIntoView({ behavior: "smooth", block: "start" });
+    if (scroll && !restored) $("#news-content").scrollIntoView({behavior:"smooth", block:"start"});
+    return loaded.then(async success => {
+      if (ticket !== navigation) return success;
+      // Housing can finish mounting its controls before its open market packet arrives.
+      let waiting;
+      while (pendingView && pendingView !== waiting && ticket === navigation) {
+        waiting = pendingView;
+        await waiting.catch(() => {});
+      }
+      if (!restored || ticket !== navigation) return success;
+      await ensureArticles();
+      if (ticket !== navigation) return success;
+      for (const el of $$("#articles details")) {
+        const id = el.closest("[data-article-id]")?.dataset.articleId;
+        if (restored.articleDetails?.some(([key, name]) => key === id && name === el.className)) el.open = true;
+      }
+      requestAnimationFrame(() => {
+        if (ticket !== restoreScroll) return;
+        const anchor = $$("#articles [data-article-id]").find(el => el.dataset.articleId === restored.anchor);
+        const y = anchor ? window.scrollY + anchor.getBoundingClientRect().top - restored.top : restored.y;
+        const root = document.documentElement, behavior = root.style.scrollBehavior;
+        root.style.scrollBehavior = "auto";
+        window.scrollTo(0, y || 0);
+        root.style.scrollBehavior = behavior;
+      });
+      return success;
+    });
   }
   function renderSidebar() {
+    if (state.data.toolOnly) {
+      const checked = "最近检查 " + formatTime(state.data.newsCheckedAt || state.data.updatedAt);
+      $("#update-status").textContent = checked;
+      $("#update-status").setAttribute("aria-label", checked);
+      return;
+    }
     const seenSources = new Set();
     const latest = [];
     for (const a of state.data.articles) {
@@ -1348,12 +1435,6 @@
       .map(
         (a) =>
           `<li><a href="${escape(articleUrl(a))}" target="_blank" rel="noopener noreferrer">${escape(a.title)}</a><p>${escape(sourceFor(a).name)} · ${escape(relativeTime(a.publishedAt))}</p></li>`,
-      )
-      .join("");
-    $("#source-badges").innerHTML = state.data.sources
-      .map(
-        (s) =>
-          `<a href="${escape(safeUrl(s.home))}" target="_blank" rel="noopener noreferrer">${escape(s.name)}</a>`,
       )
       .join("");
     const ok = state.data.sources.filter((s) => s.status === "ok").length;
@@ -1664,7 +1745,18 @@
     sourceQualityRetry = false;
     renderSources();
     $("#info-dialog").showModal();
-    if (state.data) loadSourceQuality(token);
+    if (!state.data || state.data.toolOnly) {
+      $("#dialog-content").textContent = "正在读取资讯来源…";
+      load({reader:true}).then(() => {
+        if (token !== sourceDialogToken || !$("#info-dialog").open) return;
+        if (!state.data || state.data.toolOnly) {
+          $("#dialog-content").innerHTML = '来源暂未加载。<button class="text-button" data-retry-quality>重试</button>';
+          return;
+        }
+        renderSources();
+        loadSourceQuality(token);
+      });
+    } else loadSourceQuality(token);
   }
   $("#dialog-content").addEventListener("change", (event) => {
     if (event.target.id === "source-quality-sort")
@@ -1719,8 +1811,7 @@
   $("#year").textContent = new Date().getFullYear();
   function focusSearch() {
     if (state.view === "exchange" || (state.view === "local" && state.outingMode === "tonight")) {
-      history.replaceState(null, "", state.view === "exchange" ? "#all" : "#local");
-      route();
+      navigate(state.view === "exchange" ? "#all" : "#local");
     }
     if (state.view === "local") $("#outing-library").open = true;
     $(state.view === "local" ? "#outing-catalog-heading" : "#news-content").scrollIntoView({ behavior: "smooth" });
@@ -1811,7 +1902,7 @@
   });
   document.addEventListener("click", (e) => {
     const tonightOpen=e.target.closest('[data-tonight-open]');
-    if(tonightOpen) {history.replaceState(null,'','#tonight');route(false);window.NewsTonight.reveal(tonightOpen.dataset.tonightOpen);return;}
+    if(tonightOpen) {navigate('#tonight');window.NewsTonight.reveal(tonightOpen.dataset.tonightOpen);return;}
     const saveOuting = e.target.closest("[data-outing-story]");
     if (saveOuting) {
       const a = (state.data?.weekendArticles || []).concat([...state.saved.values()]).find(a=>a.id===saveOuting.dataset.outingStory);
@@ -1859,7 +1950,7 @@
     }
     const tripPlace = e.target.closest("[data-trip-place]");
     if (tripPlace) {
-      if(state.outingMode === "tonight") {history.replaceState(null,"","#local");route(false);}
+      if(state.outingMode === "tonight") {navigate("#local");}
       $("#outing-library").open = true;
       const card = $$("[data-place-id]").find(
         (place) => place.dataset.placeId === tripPlace.dataset.tripPlace,
@@ -1897,7 +1988,7 @@
       renderExchangeRates();
       return;
     }
-    const viewLink = e.target.closest("a[data-view], a.brand");
+    const viewLink = e.target.closest('a[data-view], a.brand, a[data-outing-mode], .sidebar a[href^="#"]');
     if (
       viewLink &&
       !e.ctrlKey &&
@@ -1907,10 +1998,7 @@
       e.button === 0
     ) {
       e.preventDefault();
-      const hash = "#" + (viewLink.dataset.view || "brief");
-      if (location.hash !== hash) history.pushState(null, "", hash);
-      // A repeated click should also reset the date/search instead of doing nothing.
-      route(true);
+      navigate(viewLink.hash, true);
       return;
     }
     const outingType = e.target.closest("[data-outing-type]");
@@ -1938,35 +2026,37 @@
       return;
     }
     const filter = e.target.closest("[data-filter]");
-    if (
-      filter &&
-      (state.view === "brief" ||
-        ["exchange", "housing"].includes(filter.dataset.filter))
-    ) {
-      history.replaceState(null, "", "#" + filter.dataset.filter);
-      route();
-      return;
-    }
     if (filter) {
-      state.filter = filter.dataset.filter;
-      if (!["saved", "brief"].includes(state.view)) {
-        state.view = state.filter;
-        history.replaceState(null, "", "#" + state.view);
+      const next = filter.dataset.filter;
+      if (state.view === "saved" && !["housing", "exchange"].includes(next)) {
+        state.filter = next;
+        state.limit = pageSize();
+        render();
+      } else {
+        const keep = !["brief", "local", "saved", "exchange", "housing"].includes(state.view) &&
+          !["exchange", "housing"].includes(next);
+        navigate("#" + next, false, keep ? {query:state.query, source:state.source,
+          date:state.date, dateOpen:!$("#date-panel").hidden} : null);
       }
-      state.limit = pageSize();
-      render();
-      ensureArticles();
+      return;
     }
     const save = e.target.closest("[data-save]");
     if (save) saveArticle(save.dataset.save);
     if (e.target.closest("[data-reset]")) {
-      location.hash = "all";
-      route();
+      navigate("#all", true);
     }
     if (e.target.closest("[data-retry-archive]")) ensureArticles(true);
-    if (e.target.closest("[data-retry]")) load(true, false, true);
+    if (e.target.closest("[data-retry]")) load({fresh:true});
   });
-  window.addEventListener("hashchange", () => route(true));
+  function changedEntry() {
+    if (activeHash === location.hash && activeEntry === history.state?.newsEntry) return;
+    savePosition();
+    const position = entries.get(history.state?.newsEntry);
+    route(true, position?.hash === location.hash ? position : null);
+  }
+  window.addEventListener("popstate", changedEntry);
+  window.addEventListener("hashchange", changedEntry);
+  window.addEventListener("pagehide", savePosition);
   window.addEventListener("outing-feedback-change", () => { if(state.data && state.view === "local") render(); });
   window.addEventListener("storage", (e) => {
     if (e.key === "zrbac-news-saved-v1") {
@@ -1974,9 +2064,7 @@
       render();
     }
   });
-  ["#sources-trigger", "#footer-sources"].forEach((id) =>
-    $(id).addEventListener("click", showSources),
-  );
+  $("#sources-trigger").addEventListener("click", showSources);
   $("#about-trigger").addEventListener("click", showAbout);
   $("#close-dialog").addEventListener("click", () => $("#info-dialog").close());
   $("#info-dialog").addEventListener("click", (e) => {
@@ -2169,6 +2257,7 @@
     );
   }
   function persistData(data) {
+    if (data.toolOnly) return;
     data = window.NewsSections.newsSnapshot(data);
     try {
       localStorage.setItem(
@@ -2344,14 +2433,16 @@
   async function fetchData(checkVersion = false, fresh = false) {
     if (!navigator.onLine)
       throw Object.assign(new Error("Offline"), { name: "OfflineError" });
-    if (checkVersion && state.data) {
+    if (checkVersion && state.data && !state.data.toolOnly) {
       try {
         const version = await requestJSON(
           "/data/status.json",
           { cache: "no-cache" },
           4000,
         );
-        if (version.updatedAt === state.data.updatedAt) return state.data;
+        if (version.updatedAt === state.data.updatedAt &&
+            (!version.sections || ["exchange", "housing"].every(view => version.sections[view] === state.data.sections?.[view])))
+          return state.data;
       } catch {
         // A missing or unavailable status file must not prevent a data refresh.
       }
@@ -2364,36 +2455,78 @@
       ),
     );
   }
-  function showData(data, preserveFilters = false, persist = true) {
-    const hadData = !!state.data;
+  function showData(data, persist = true) {
     state.data = data;
-    if (persist) persistData(data);
+    if (persist) {
+      persistData(data);
+      if (toolManifest(data)) saveManifest(data);
+    }
     $("#archive-notice").hidden = true;
     renderSidebar();
-    if (preserveFilters && hadData) {
-      if (
-        state.source !== "all" &&
-        !data.sources.some((s) => s.id === state.source)
-      )
-        state.source = "all";
-      $("#source-filter").value = state.source;
-      render();
-    } else route();
+    if (!data.toolOnly && state.source !== "all" && !data.sources.some(s => s.id === state.source))
+      state.source = "all";
+    render();
     ensureArticles();
   }
-  async function load(
-    preserveFilters = false,
-    checkVersion = false,
-    fresh = false,
-  ) {
+  const toolView = () => ["exchange", "housing"].includes(state.view);
+  const manifestKey = "news-tool-edition-v1";
+  function toolManifest(data) {
+    return Number.isFinite(Date.parse(data?.updatedAt)) &&
+      ["exchange", "housing"].every(view => window.NewsSections.validPath(view, data.sections?.[view]));
+  }
+  function saveManifest(data) {
+    const {updatedAt, newsCheckedAt, sections} = data;
+    try { localStorage.setItem(manifestKey, JSON.stringify({updatedAt, newsCheckedAt, sections})); } catch {}
+  }
+  let toolJob, readerJob;
+  async function loadTools() {
+    function use(meta) {
+      if (!toolView() || state.data && !state.data.toolOnly || !toolManifest(meta)) return false;
+      if (state.data?.updatedAt !== meta.updatedAt ||
+          ["housing", "exchange"].some(view => state.data?.sections?.[view] !== meta.sections[view]))
+        showData({...meta, toolOnly: true, articles: [], sources: []}, false);
+      else render();
+      return true;
+    }
+    try { use(JSON.parse(localStorage.getItem(manifestKey))); } catch {}
+    if (!navigator.onLine) {
+      if (!state.data) return load({reader:true});
+      return true;
+    }
+    try {
+      const meta = await requestJSON("/data/status.json", {cache: "no-cache"}, 6000);
+      // A previously installed edition may still serve the original status format.
+      if (!meta.sections) return load({reader:true});
+      if (!toolManifest(meta)) throw new Error("Invalid tool edition");
+      saveManifest(meta);
+      use(meta);
+      if (toolView()) $("#load-notice").hidden = true;
+      return true;
+    } catch {
+      if (toolView()) {
+        $("#load-notice").innerHTML = '暂未取得最新栏目资料。<button class="text-button" data-retry>重新连接</button>';
+        $("#load-notice").hidden = false;
+      }
+      return false;
+    }
+  }
+  function load({checkVersion = false, fresh = false, reader = false} = {}) {
+    if (toolView() && !reader && (!state.data || state.data.toolOnly)) {
+      if (!toolJob) toolJob = loadTools().finally(() => { toolJob = null; });
+      return toolJob;
+    }
+    if (!readerJob) readerJob = loadReader(checkVersion, fresh).finally(() => { readerJob = null; });
+    return readerJob;
+  }
+  async function loadReader(checkVersion, fresh) {
     if (loading) return;
     loading = true;
     $("#refresh-news").disabled = $("#refresh-outings").disabled = true;
     $("#load-notice").hidden = true;
-    if (!state.data) {
+    if (!state.data || state.data.toolOnly) {
       try {
         const cached = validateData(JSON.parse(localStorage.getItem(cacheKey)));
-        showData(cached, false, false);
+        showData(cached, false);
       } catch {}
     }
     if (state.data) {
@@ -2422,7 +2555,7 @@
         }
       }
       // The reader may have changed tab, search, date or pagination while fetching.
-      if (data !== state.data) showData(data, preserveFilters || !!state.data);
+      if (data !== state.data) showData(data);
       $("#load-notice").hidden = true;
       return true;
     } catch (error) {
@@ -2469,7 +2602,7 @@
     const trip = data?.editorial?.trip;
     const applied = !job.suggestionStamp || Date.parse(trip?.suggestionAppliedAt) >= Date.parse(job.suggestionStamp);
     if (trip?.status !== "ok" || Date.parse(data.updatedAt) <= job.baseline || Date.parse(trip.updatedAt) <= job.tripBaseline || !applied) return false;
-    if (data !== state.data) showData(data, true);
+    if (data !== state.data) showData(data);
     $("#load-notice").hidden = true;
     outingProgress(`已重新检索并筛选，${formatTime(trip.updatedAt)} 更新；合适的现有选择也会保留。`, "done");
     return true;
@@ -2541,7 +2674,7 @@
           outingProgress(`刚提交过检索，请约 ${Math.max(1, Math.ceil((result.retryAfter || 900) / 60))} 分钟后再试；现有推荐仍可查看。`, "idle");
           return;
         }
-        const loaded = await load(true);
+        const loaded = await load({reader:true});
         notice.textContent = loaded
           ? "已重新读取已发布的资讯。为避免重复抓取，后台刷新最多每 15 分钟触发一次。"
           : "后台近期已有刷新请求，但当前未能读取最新资讯，请稍后重试。";
@@ -2592,7 +2725,7 @@
           if (outings) await window.NewsSections.prepare("local", data, requestJSON);
           if (outings && finishOutingRefresh(data, outingRefreshJob)) return;
           if (Date.parse(data.updatedAt) > baseline && (!newsPublished || Date.parse(data.newsCheckedAt) > baseline)) {
-            showData(data, true);
+            showData(data);
             $("#load-notice").hidden = true;
             if (!outings) {
               const checked = data.newsCheckedAt || data.updatedAt;
@@ -2627,7 +2760,7 @@
         ? "暂时无法读取检索进度，任务可能仍在后台继续；已有推荐和请求记录已保留，可点“查看进度”。"
         : "暂时无法同步建议，内容已保存在本机，请稍后再试。");
       else {
-        await load(true);
+        await load({reader:true});
         notice.textContent = "暂时无法确认后台刷新状态，已尝试重新读取网站资讯，请稍后再试。";
       }
     } finally {
@@ -2637,12 +2770,13 @@
       if (outings) outingProgressChecked = Date.now();
     }
   }
+  $("#housing-market-panel").addEventListener("toggle", () => { if (state.view === "housing") render(); });
   $("#refresh-news").addEventListener("click", () => refresh());
   $("#refresh-outings").addEventListener("click", () => refresh("outings"));
   window.addEventListener("online", () => {
     if ($("#refresh-notice").textContent.includes("当前离线"))
       $("#refresh-notice").hidden = true;
-    load(true, true).then(() => { render(); resumeOutingRefresh(); });
+    load({checkVersion:true}).then(() => { render(); resumeOutingRefresh(); });
   });
   window.addEventListener("offline", () => {
     if (state.data) {
@@ -2650,13 +2784,10 @@
       $("#load-notice").hidden = false;
     }
   });
-  route();
-  window.newsInitialLoad = load(false, true).then(async loaded => {
-    if (pendingView) await pendingView.catch(() => {});
-    return loaded;
-  });
+  const returning = performance.getEntriesByType?.("navigation")[0]?.type === "back_forward";
+  window.newsInitialLoad = route(false, returning ? entries.get(history.state?.newsEntry) : null, null, true);
   $("#section-progress").addEventListener("click", e => {
-    if (e.target.closest("[data-retry-section]")) load(true, false, true).then(render);
+    if (e.target.closest("[data-retry-section]")) load({fresh:true}).then(render);
   });
   window.newsInitialLoad.then(() => {
     if (outingRefreshJob) {
@@ -2665,7 +2796,7 @@
     }
     resumeOutingRefresh();
   });
-  window.addEventListener("hashchange", resumeOutingRefresh);
+  window.addEventListener("news-route-change", resumeOutingRefresh);
   window.addEventListener("pageshow", resumeOutingRefresh);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) resumeOutingRefresh(); });
   setInterval(resumeOutingRefresh, 30000);

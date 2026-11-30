@@ -66,16 +66,17 @@
       const time = Date.parse(value);
       return Number.isFinite(time) && time <= asOf && asOf - time < 7 * 86400000;
     };
-    const event = (candidate.history || []).filter(e => recent(e.at))
-      .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0];
-    if (event) {
-      const amount = event.changes?.total;
+    const events = (candidate.history || []).filter(e => recent(e.at))
+      .sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+    if (events.length) {
+      const priceEvent = events.find(e => e.changes?.total);
+      const amount = priceEvent?.changes.total;
       if (candidate.priceBasis === "listing" && Number.isFinite(amount?.from) && Number.isFinite(amount?.to) &&
           amount.to > 0 && amount.to < amount.from && candidate.total === amount.to)
-        return {at: event.at, label: "挂牌降 " + Number((amount.from - amount.to).toFixed(2)) + " 万", rank: 0};
-      return {at: event.at, label: "来源信息有变化", rank: 1};
+        return {at: priceEvent.at, label: "挂牌降 " + Number((amount.from - amount.to).toFixed(2)) + " 万", rank: 0};
+      return {at: events[0].at, label: "来源信息有变化", rank: 2};
     }
-    return recent(candidate.firstSeen) ? {at: candidate.firstSeen, label: "新收录", rank: 2} : null;
+    return recent(candidate.firstSeen) ? {at: candidate.firstSeen, label: "新收录", rank: 1} : null;
   }
   return { candidateFits, watchCommunity, watchTarget, recentChange };
 });

@@ -435,6 +435,33 @@ class EditorialTests(unittest.TestCase):
         self.assertEqual(data['weekendArticles'][0]['outing']['novelty'], article['outing']['novelty'])
         self.assertEqual(len(ai.trip_candidates(data, [], [], self.now)), 1)
 
+    def test_camping_requires_current_publisher_conditions_for_the_same_place_and_day(self):
+        place = {**self.trip_fixture()[0][0], 'group': 'camping', 'name': '杭州示例营地', 'aliases': ['示例营地']}
+        parking, stove = '车停在营位旁', '指定炊事区允许使用卡式炉做饭'
+        article = {**self.a, 'url': self.item['url'], 'sourceStatus': 'verified', 'verifiedAt': ai.news.iso(self.now),
+                   'title': '杭州示例营地周末活动', 'placeIds': [place['id']],
+                   'facts': [{'kind':'parking', 'text':parking}, {'kind':'stove', 'text':stove}],
+                   'outing': {'type':'camping','venue':place['name'],'novelty':'本周开放指定区域',
+                              'start':'2026-11-07','end':'2026-11-07'}}
+        body = place['name'] + '：' + parking + '，' + stove + '。'
+        self.assertEqual(ai.trip_candidates({}, [place], [article], self.now), [])
+        proof = ai.camping_access(article, body, self.now)
+        self.assertEqual(proof['stove'], stove)
+        for invalid in [body.replace(parking, '可自驾到达'), body.replace(stove, '可咨询用炉'),
+                        body + '当日暂停用炉。', body.replace(place['name'], '另一个营地'),
+                        body.replace(parking, '停车后步行250米'), body.replace('，', '。另一个营地：')]:
+            self.assertIsNone(ai.camping_access(article, invalid, self.now))
+        self.assertIsNone(ai.camping_access({**article, 'publishedAt':'2022-10-06T00:00:00Z'}, body, self.now))
+        article['outing']['campingAccess'] = proof
+        candidates = ai.trip_candidates({}, [place], [article], self.now)
+        self.assertEqual(len(candidates), 2)
+        weather = { 'regions': {p['region']: {'days': [{'date':d, 'code':0,'windKmh':5,
+            'rainProbability':0,'rainMm':0} for d in ('2026-11-07','2026-11-08')]} for p in candidates} }
+        for candidate in candidates:
+            self.assertTrue(ai.suitable(candidate, '2026-11-07', weather))
+            self.assertFalse(ai.suitable(candidate, '2026-11-08', weather))
+        self.assertEqual(ai.trip_candidates({}, [place], [{**article,'sourceStatus':'changed'}], self.now), [])
+
     def test_profile_loads_without_credentials_and_reports_an_unavailable_store(self):
         with patch.dict('os.environ', {}, clear=True):
             response = Mock()

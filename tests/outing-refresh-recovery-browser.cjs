@@ -48,7 +48,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
       fresh.updatedAt = fresh.editorial.trip.updatedAt = "2026-11-08T01:30:10Z";
       fresh.editorial.trip.alternatives[0].name = "这次找到的木工体验";
     }
-    await context.route("**/data/latest.json*",route=>route.fulfill({json:published ? fresh : packet}));
+    await context.route("**/data/reader.json*",route=>route.fulfill({json:published ? fresh : packet}));
     await page.goto(base+"/#local");
     await page.evaluate(()=>window.newsInitialLoad);
     await page.waitForFunction(()=>OutingProfile.status().includes("已自动同步"));

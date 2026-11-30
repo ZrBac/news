@@ -1859,3 +1859,15 @@ dialog::backdrop {
 .trip-want { position: absolute; top: 0; right: 0; min-height: 44px; font-size: 12px; }
 .trip-want[aria-pressed="true"] { color: var(--accent); }
 .tonight-summary { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+
+#housing-market-panel { border-top: 1px solid var(--line); margin: 16px 0; padding: 14px 0; }
+#housing-market-panel > summary { cursor: pointer; font-weight: 600; }
+.housing-view .reading-options, .exchange-view .reading-options { display: none; }
+@media (max-width: 760px) {
+  .update-bar #edition-date { display: none; }
+  .update-bar .connection-status { display: contents; }
+  .update-bar #update-status { grid-column: 1; grid-row: 1; align-self: center; }
+  .update-bar #load-notice { grid-column: 1 / -1; grid-row: 2; }
+  #view-note.brief-note { min-height: 0; }
+  .filter-row { margin-bottom: 0; }
+}

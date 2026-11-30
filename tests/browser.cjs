@@ -1,3 +1,4 @@
+const openNewsFilters = require("./open-news-filters.cjs");
 // Optional end-to-end checks. Set PLAYWRIGHT_MODULE to the installed Playwright module.
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
 const assert = require("node:assert/strict");
@@ -56,12 +57,14 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     assert.equal(await page.locator(".article").count(), 0);
     await page.click("[data-reset]");
     await page.locator(".article").first().waitFor();
+    await openNewsFilters(page);
     await page.selectOption("#source-filter", "chinanews-world");
     assert(
       (await page.locator(".article-meta").allTextContents()).every((t) =>
         t.includes("中新网国际"),
       ),
     );
+    await openNewsFilters(page);
     await page.selectOption("#source-filter", "all");
     await page.click(".save-button >> nth=0");
     const title = await page.locator(".article h3").first().textContent();
@@ -94,6 +97,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     assert(briefCount > 0 && briefCount <= 10);
     const selectedDate = await page.inputValue("#date-filter");
     assert(selectedDate.length === 10);
+    await openNewsFilters(page);
     if (await page.locator("#date-panel").isHidden())
       await page.click("#date-trigger");
     await page.fill("#date-filter", "2020-01-01");
@@ -127,6 +131,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
         .getAttribute("aria-pressed"),
       "true",
     );
+    await openNewsFilters(page);
     await page.selectOption("#source-filter", "chinanews-culture");
     assert((await page.locator(".article").count()) > 0);
     assert(
@@ -137,6 +142,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     await page.fill("#search", "no_entertainment_results_732985");
     assert.equal(await page.locator(".article").count(), 0);
     await page.fill("#search", "");
+    await openNewsFilters(page);
     await page.selectOption("#source-filter", "all");
 
     await page.click('[data-filter="sports"]');
@@ -152,6 +158,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
       await page.locator('[data-filter="sports"]').getAttribute("aria-pressed"),
       "true",
     );
+    await openNewsFilters(page);
     await page.selectOption("#source-filter", "chinanews-sports");
     assert((await page.locator(".article").count()) > 0);
     assert(
@@ -240,7 +247,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     await page.route("**/data/status.json", (route) =>
       route.fulfill({ json: { updatedAt: "fixture-new-version" } }),
     );
-    await page.route("**/data/latest.json*", (route) =>
+    await page.route("**/data/reader.json*", (route) =>
       route.fulfill({ json: fixture }),
     );
     await page.reload({ waitUntil: "networkidle" });
@@ -253,8 +260,8 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     assert.equal(await page.evaluate(() => window.injected), undefined);
 
     await page.unroute("**/data/status.json");
-    await page.unroute("**/data/latest.json*");
-    await page.route("**/data/latest.json*", (route) =>
+    await page.unroute("**/data/reader.json*");
+    await page.route("**/data/reader.json*", (route) =>
       route.fulfill({ status: 503, body: "unavailable" }),
     );
     await page.reload({ waitUntil: "networkidle" });
@@ -264,7 +271,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
       await page.locator("#load-notice").innerText(),
       /上次成功获取/,
     );
-    await page.unroute("**/data/latest.json*");
+    await page.unroute("**/data/reader.json*");
     await page.click("[data-retry]");
     await page.locator("#load-notice").waitFor({ state: "hidden" });
     await page.locator(".article").first().waitFor();
@@ -279,7 +286,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
       });
     });
     let requests = 0;
-    await compatibility.route("**/data/latest.json*", (route) => {
+    await compatibility.route("**/data/reader.json*", (route) => {
       requests++;
       return requests === 1 ? route.abort("failed") : route.continue();
     });
@@ -290,8 +297,8 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     await compatibility.evaluate(() =>
       localStorage.removeItem("zrbac-news-cache-v1"),
     );
-    await compatibility.unroute("**/data/latest.json*");
-    await compatibility.route("**/data/latest.json*", (route) =>
+    await compatibility.unroute("**/data/reader.json*");
+    await compatibility.route("**/data/reader.json*", (route) =>
       route.fulfill({ status: 503, body: "unavailable" }),
     );
     await compatibility.reload({ waitUntil: "networkidle" });
@@ -301,7 +308,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
       await compatibility.locator(".empty-state h3").innerText(),
       /资讯加载失败/,
     );
-    await compatibility.unroute("**/data/latest.json*");
+    await compatibility.unroute("**/data/reader.json*");
     await compatibility.click("[data-retry]");
     await compatibility.locator(".article").first().waitFor();
     await compatibility.close();

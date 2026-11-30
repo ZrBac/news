@@ -38,7 +38,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     const newsGate = new Promise((resolve) => {
       resolveNews = resolve;
     });
-    await page.route("**/data/latest.json*", async (route) => {
+    await page.route("**/data/reader.json*", async (route) => {
       await newsGate;
       await route.fulfill({ json: original });
     });
@@ -91,10 +91,10 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
       ),
       "news-only visitors must not pre-download guide or game resources",
     );
-    await page.unroute("**/data/latest.json*");
+    await page.unroute("**/data/reader.json*");
     let fullDownloads = 0;
     page.on("request", (r) => {
-      if (new URL(r.url()).pathname === "/data/latest.json") fullDownloads++;
+      if (new URL(r.url()).pathname === "/data/reader.json") fullDownloads++;
     });
     let releaseStatus;
     const statusGate = new Promise((resolve) => {
@@ -129,7 +129,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     const updateGate = new Promise((resolve) => {
       releaseUpdate = resolve;
     });
-    await page.route("**/data/latest.json*", async (route) => {
+    await page.route("**/data/reader.json*", async (route) => {
       await updateGate;
       await route.fulfill({ json: updated });
     });
@@ -147,7 +147,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
       ),
       updated.updatedAt,
     );
-    await page.unroute("**/data/latest.json*");
+    await page.unroute("**/data/reader.json*");
     await page.unroute("**/data/status.json");
     let homeDocumentReads = 0;
     page.on("request", (request) => {

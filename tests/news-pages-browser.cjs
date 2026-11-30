@@ -1,3 +1,4 @@
+const openNewsFilters = require("./open-news-filters.cjs");
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
 const assert = require("node:assert/strict");
 const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
@@ -15,7 +16,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     // Installed older editions must keep working during the rollout.
     delete latest.archive.lookup;
     delete latest.archive.categories;
-    await page.route("**/data/latest.json*", (route) =>
+    await page.route("**/data/reader.json*", (route) =>
       route.fulfill({ json: latest }),
     );
     assert(full.articles.length > 600);
@@ -95,6 +96,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
       return `${parts.year}-${parts.month}-${parts.day}`;
     }, oldestNews.publishedAt);
     await page.fill("#search", "");
+    await openNewsFilters(page);
     await page.click("#date-trigger");
     await page.fill("#date-filter", date);
     assert((await page.locator(".article").count()) > 0);

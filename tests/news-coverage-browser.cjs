@@ -29,7 +29,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     ]);
     data.briefArticles = [holiday]; // Not in the latest news packet.
     data.modelReleases = []; data.gamingArticles = []; data.housingArticles = [];
-    await page.route("**/data/latest.json*", r => r.fulfill({ json: data }));
+    await page.route("**/data/reader.json*", r => r.fulfill({ json: data }));
     await page.goto(base + "/#brief");
     await page.evaluate(() => window.newsInitialLoad);
     const ids = await page.locator(".article").evaluateAll(es => es.map(e => e.dataset.articleId));

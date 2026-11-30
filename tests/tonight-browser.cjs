@@ -1,3 +1,4 @@
+const openNewsFilters = require("./open-news-filters.cjs");
 const {chromium, devices} = require(process.env.PLAYWRIGHT_MODULE || "playwright");
 const assert = require("node:assert/strict");
 const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8766";
@@ -31,9 +32,10 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8766";
         {...event,id:"event:already-started",startTime:"19:00",name:"已开始的活动"},
         {...event,id:"event:stale",verifiedAt:"2026-11-01T00:00:00Z",name:"过期来源"},
         {...event,id:"event:bad-link",sources:[{url:"javascript:alert(1)"}],name:"无有效来源"}]}};
-    await page.route("**/data/latest.json*", route => route.fulfill({json:packet}));
+    await page.route("**/data/reader.json*", route => route.fulfill({json:packet}));
     await page.goto(base + "/#tonight");
     await page.evaluate(() => window.newsInitialLoad);
+    assert(await page.locator("#tonight-plans").evaluate(panel => Boolean(panel.compareDocumentPosition(document.querySelector("#outing-now")) & Node.DOCUMENT_POSITION_FOLLOWING)));
     assert.equal(await page.locator('[data-outing-mode="tonight"]').getAttribute("aria-current"), "page");
     assert.match(await page.locator('.outing-profile > summary').textContent(), /偏好设置/);
     assert(await page.locator("#news-listing").isHidden());
@@ -156,9 +158,10 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8766";
     await page.locator("#outing-library > summary").click();
     assert(await page.locator("#outing-catalog-heading").isVisible());
     await page.locator(".brand").click();
-    await page.locator(".filter-row #source-filter").waitFor({state:"visible"});
+    await openNewsFilters(page);
+    await page.locator("#source-filter").waitFor({state:"visible"});
     assert(await page.locator("#outing-nav").isHidden());
-    assert(await page.locator(".filter-row #source-filter").isVisible());
+    assert(await page.locator("#source-filter").isVisible());
     await page.goto(base + "/#tonight");
     await page.evaluate(() => window.newsInitialLoad);
     await page.locator('[data-tonight-arrival="21"]').click();
@@ -169,7 +172,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8766";
     const hiddenId = await page.evaluate(()=>OutingProfile.snapshot().records.find(r=>r.status==="dismiss").id);
     await page.evaluate(()=>navigator.serviceWorker.ready);
     await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
-    await page.unroute("**/data/latest.json*");
+    await page.unroute("**/data/reader.json*");
     await context.setOffline(true);
     await page.reload({waitUntil:"domcontentloaded"});
     await page.locator(".tonight-list > li").first().waitFor();

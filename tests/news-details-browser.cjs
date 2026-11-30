@@ -36,7 +36,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     packet.modelReleases = [model, fallback];
     packet.gamingArticles = packet.housingArticles = [];
     delete packet.archive;
-    await page.route("**/data/latest.json*", route => route.fulfill({json: packet}));
+    await page.route("**/data/reader.json*", route => route.fulfill({json: packet}));
     await page.goto(base + "/#brief", {waitUntil: "domcontentloaded"});
     await page.locator('[data-article-id="brief-detail"]').waitFor();
     assert.equal(await page.locator('[data-summary-source="article"]').count(), 2);
@@ -62,6 +62,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     await page.reload({waitUntil:'domcontentloaded'});
     for (const article of expanded) {
       await page.locator(`[data-filter="${article.category}"]`).click();
+      if (article.category === 'housing') await page.locator('#housing-market-panel > summary').click();
       const container = article.category === 'housing' ? '#housing-news' : '#articles';
       const card = page.locator(`${container} [data-article-id="${article.id}"]`);
       await card.waitFor();
@@ -82,7 +83,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     }
     await page.evaluate(() => navigator.serviceWorker.ready);
     await page.waitForFunction(() => !!navigator.serviceWorker.controller);
-    await page.unroute("**/data/latest.json*");
+    await page.unroute("**/data/reader.json*");
     await context.setOffline(true);
     await page.reload({waitUntil: "domcontentloaded"});
     await page.locator('[data-summary-source="article"]').waitFor();

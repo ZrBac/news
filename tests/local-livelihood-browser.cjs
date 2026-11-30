@@ -1,3 +1,4 @@
+const openNewsFilters = require("./open-news-filters.cjs");
 const { chromium, devices } = require(
   process.env.PLAYWRIGHT_MODULE || "playwright",
 );
@@ -53,8 +54,10 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
         .evaluate((node) => parseFloat(getComputedStyle(node).fontSize) >= 16),
       "typing must not trigger Safari's small-font zoom",
     );
+    await openNewsFilters(page);
     await page.locator("#date-trigger").click();
     assert(await page.locator("#date-filter").isVisible());
+    await openNewsFilters(page);
     await page.locator("#date-trigger").click();
     for (const [category, label] of [["livelihood", "民生服务"]]) {
       if (
@@ -188,6 +191,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
       const source = full.sources.find(
         (source) => source.id === target.sourceId,
       );
+      await openNewsFilters(page);
       await page.selectOption("#source-filter", source.id);
       assert(
         (await page.locator(".article h3").allTextContents()).includes(
@@ -223,6 +227,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
         { label, expected },
       );
     }
+    await openNewsFilters(page);
     await page.locator(".reading-options > summary").click();
     const download = page.waitForEvent("download");
     await page.locator("#export-bookmarks").click();
@@ -236,6 +241,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     await page.evaluate(() => localStorage.removeItem("zrbac-news-saved-v1"));
     await page.reload();
     await page.evaluate(() => window.newsInitialLoad);
+    await openNewsFilters(page);
     await page.locator(".reading-options > summary").click();
     await page.locator("#bookmarks-file").setInputFiles({
       name: "bookmarks.json",
@@ -249,6 +255,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     );
     await page.locator(".saved-link").click();
     assert.equal(await page.locator(".article").count(), 2);
+    await openNewsFilters(page);
     await page.locator(".reading-options > summary").click();
     await page.goto(base + "/#local");
     await page.evaluate(() => window.newsInitialLoad);

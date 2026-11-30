@@ -62,24 +62,15 @@
       window.filter((p) => Math.round(p.rate * 1e6) === min).length > 1;
     const stale = now - end > 4;
     const verified = data.status === "ok";
-    // Show the last available month even when viewing an old offline snapshot.
-    const asOf = dayNumber(data.asOfDate);
-    const displayEnd = Number.isFinite(asOf)
-      ? Math.max(end, Math.min(now, asOf))
-      : end;
-    const visible = points.filter(
-      (p) =>
-        dayNumber(p.date) >= displayEnd - 29 && dayNumber(p.date) <= displayEnd,
-    );
     const low =
       complete && !stale && verified && Math.round(latest.rate * 1e6) === min;
     return {
       latest,
-      points: visible,
+      points: window,
       windowStart: dayString(cutoff),
       windowEnd: latest.date,
-      periodStart: dayString(displayEnd - 29),
-      periodEnd: dayString(displayEnd),
+      periodStart: dayString(cutoff),
+      periodEnd: latest.date,
       complete,
       stale,
       verified,

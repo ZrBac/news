@@ -2,10 +2,10 @@
   "use strict";
   const H = window.HomeBook,
     $ = (s) => document.querySelector(s);
-  const FEED = $('meta[name="home-candidates-feed"]').content;
+  const FEED = $('meta[name="home-candidates-feed"]')?.content || '/data/home-candidates.json';
   const DATA_CACHE = "news-home-candidates-data-v1";
   const CACHE = "zrbac-home-candidates-v1";
-  const watch = JSON.parse($("#home-watchlist").textContent);
+  const watch = window.HomeWatchlist || JSON.parse($("#home-watchlist").textContent);
   const community = (c) => H.watchCommunity(c, watch.communities);
   const target = (c) => H.watchTarget(c, community(c));
   const esc = (v) =>
@@ -172,8 +172,11 @@
       occurrence.set(c.id, counts.get(key) || 0);
       counts.set(key, (counts.get(key) || 0) + 1);
     }
+    const changes = new Map(items.map(c => [c.id, H.recentChange(c)]));
     items.sort(
       (a, b) =>
+        (changes.get(a.id)?.rank ?? 3) - (changes.get(b.id)?.rank ?? 3) ||
+        (Date.parse(changes.get(b.id)?.at) || 0) - (Date.parse(changes.get(a.id)?.at) || 0) ||
         Math.floor(rank(a) / 10) - Math.floor(rank(b) / 10) ||
         occurrence.get(a.id) - occurrence.get(b.id) ||
         rank(a) - rank(b) ||
@@ -199,6 +202,7 @@
       items
         .slice(0, limit)
         .map((c) => {
+          const change = changes.get(c.id);
           const q = price(c),
             scopeLabel =
               category(c, p) === "budget"
@@ -227,7 +231,7 @@
           const map = `https://uri.amap.com/search?keyword=${encodeURIComponent("杭州 " + c.name)}&city=杭州&view=map`;
           const group = community(c), preferred = target(c);
           const matchNote = group ? `<p class="candidate-focus">${group.tier === "comparison" ? "补充比较" : preferred ? "重点面积 / 房间数" : "同小区其他大户型"}${preferred ? ` · ${esc(preferred.label)}` : ""}</p>` : "";
-          return `<article class="candidate-card" data-candidate="${esc(c.id)}"><div class="home-card-top"><span class="home-tag">${c.kind === "new" ? "新房" : "二手房"}</span><span class="home-tag ${category(c, p) === "budget" ? "active" : ""}">${esc(scopeLabel)}</span></div><h3>${esc(c.name)}</h3><p class="home-muted">${esc([c.district, c.region, area(c), c.layout.replace(/\s*—.*$/, "")].filter(Boolean).join(" · "))}</p>${matchNote}<p class="home-price">${esc(q.main)}</p><p class="home-quote">${esc(q.note)}</p>${c.unitPrice && c.total ? `<p class="home-quote">参考均价 ${esc(c.unitPrice)} 元/㎡</p>` : ""}${affordable ? `<p class="candidate-note">${esc(affordable)}</p>` : ""}<p class="candidate-note">${esc(c.address || "详细位置请查看来源与地图")}<br>通勤待核实 · ${esc(c.status)}</p>${caution ? `<p class="home-caution">${esc(caution)}</p>` : ""}${history(c)}<div class="candidate-bottom"><div><a href="${esc(url(c.url))}" target="_blank" rel="noopener noreferrer">查看房源 ↗</a> <a href="${esc(map)}" target="_blank" rel="noopener noreferrer">地图 ↗</a></div></div><p class="candidate-observed home-muted">该条检查于 ${esc(date(c.checkedAt))}</p></article>`;
+          return `<article class="candidate-card" data-candidate="${esc(c.id)}"><div class="home-card-top"><span class="home-tag">${c.kind === "new" ? "新房" : "二手房"}</span><span class="home-tag ${category(c, p) === "budget" ? "active" : ""}">${esc(change?.label || scopeLabel)}</span></div><h3>${esc(c.name)}</h3><p class="home-muted">${esc([c.district, c.region, area(c), c.layout.replace(/\s*—.*$/, "")].filter(Boolean).join(" · "))}</p>${matchNote}<p class="home-price">${esc(q.main)}</p><p class="home-quote">${esc(q.note)}</p>${caution ? `<p class="home-caution">${esc(caution)}</p>` : ""}<details class="candidate-details"><summary>房源详情</summary>${c.unitPrice && c.total ? `<p class="home-quote">参考均价 ${esc(c.unitPrice)} 元/㎡</p>` : ""}${affordable ? `<p class="candidate-note">${esc(affordable)}</p>` : ""}<p class="candidate-note">${esc(c.address || "详细位置请查看来源与地图")}<br>通勤待核实 · ${esc(c.status)}</p>${history(c)}<div class="candidate-bottom"><div><a href="${esc(url(c.url))}" target="_blank" rel="noopener noreferrer">查看房源 ↗</a> <a href="${esc(map)}" target="_blank" rel="noopener noreferrer">地图 ↗</a></div></div><p class="candidate-observed home-muted">该条检查于 ${esc(date(c.checkedAt))}</p></details></article>`;
         })
         .join("") ||
       `<div class="home-empty"><h3>这批来源暂时没有符合条件的线索</h3><p>可切换“全部观察”查看超出挂牌上限的房源，或调整小区、区域和类型。没有采集到不代表没有在售。</p></div>`;
@@ -333,17 +337,19 @@
       `<p class="home-muted">${esc(c.note)}</p>` +
       (c.samples.length ? `<details><summary>历史成交线索 · 金额待核实</summary><ul>${c.samples.map((s) => `<li>${esc(s.date)} · ${s.area}㎡ · 清单记录 ${s.total} 万</li>`).join("")}</ul><p class="home-muted">以上来自关注清单，尚未核实为平台当前公开成交金额。</p>${c.historyUrl ? `<a href="${esc(url(c.historyUrl))}" target="_blank" rel="noopener noreferrer">查看平台成交记录 ↗</a>` : ""}</details>` : "") + `</div>`).join("");
   window.addEventListener("online", load);
-  $("#close-dialog").addEventListener("click", () => $("#info-dialog").close());
-  const themeLabel = () => $("#theme-toggle").setAttribute("aria-label",
-    document.documentElement.dataset.theme === "dark" ? "切换浅色模式" : "切换深色模式");
-  themeLabel();
-  $("#theme-toggle").addEventListener("click", () => {
-    const theme = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
-    document.documentElement.dataset.theme = theme;
-    $('meta[name="theme-color"]').content = theme === "dark" ? "#181818" : "#ffffff";
+  if (!$("#housing-listings")) {
+    $("#close-dialog").addEventListener("click", () => $("#info-dialog").close());
+    const themeLabel = () => $("#theme-toggle").setAttribute("aria-label",
+      document.documentElement.dataset.theme === "dark" ? "切换浅色模式" : "切换深色模式");
     themeLabel();
-    try { localStorage.setItem("zrbac-news-theme", theme); } catch {}
-  });
+    $("#theme-toggle").addEventListener("click", () => {
+      const theme = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+      document.documentElement.dataset.theme = theme;
+      $('meta[name="theme-color"]').content = theme === "dark" ? "#181818" : "#ffffff";
+      themeLabel();
+      try { localStorage.setItem("zrbac-news-theme", theme); } catch {}
+    });
+  }
   // Retired shared links must not leave their private fragment visible in this public reader.
   if (/^#sync=/.test(location.hash)) window.history.replaceState(null, "", location.pathname + location.search);
   window.homeCandidatesReady = (async () => {

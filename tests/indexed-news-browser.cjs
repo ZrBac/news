@@ -1,3 +1,4 @@
+const openNewsFilters = require("./open-news-filters.cjs");
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -53,9 +54,11 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8769";
     );
     const rareDay = parts.year + "-" + parts.month + "-" + parts.day;
     async function selectRare() {
+      await openNewsFilters(page);
       if (await page.locator("#date-panel").isHidden())
         await page.click("#date-trigger");
       await page.fill("#date-filter", rareDay);
+      await openNewsFilters(page);
       await page.selectOption("#source-filter", rare.sourceId);
       await page.waitForFunction(
         (title) =>
@@ -134,6 +137,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8769";
         link.click();
       });
     assert.equal(await page.locator(".read-label").first().innerText(), "已读");
+    await openNewsFilters(page);
     await page.locator(".reading-options summary").click();
     await page.check("#only-unread");
     assert.match(
@@ -151,6 +155,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8769";
     );
     await page.goto(base + "/guide/");
     await page.locator(".entry-save").first().click();
+    await openNewsFilters(page);
     await page.locator(".reading-options summary").click();
     const downloading = page.waitForEvent("download");
     await page.click("#export-bookmarks");
@@ -164,6 +169,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8769";
       localStorage.removeItem("zrbac-guide-saved");
     });
     await page.goto(base + "/#saved");
+    await openNewsFilters(page);
     await page.locator(".reading-options summary").click();
     await page.setInputFiles("#bookmarks-file", {
       name: "bookmarks.json",
@@ -245,7 +251,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8769";
       url: "https://two.example.test/story",
       sourceId: secondSource,
     };
-    await duplicatePage.route("**/data/latest.json*", (route) =>
+    await duplicatePage.route("**/data/reader.json*", (route) =>
       route.fulfill({ json: sample }),
     );
     await duplicatePage.goto(base + "/#all");
@@ -265,6 +271,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8769";
       .locator(".article-reports");
     await reports.locator("summary").click();
     assert.equal(await reports.locator("a").count(), 1);
+    await openNewsFilters(duplicatePage);
     await duplicatePage.selectOption("#source-filter", secondSource);
     assert.equal(
       await duplicatePage

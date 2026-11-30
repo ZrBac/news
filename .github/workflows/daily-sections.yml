@@ -1,0 +1,54 @@
+name: Update local sections
+
+on:
+  workflow_run:
+    workflows: ["Update and publish news"]
+    branches: [main]
+    types: [completed]
+  schedule:
+    - cron: '12 1 * * *'
+    - cron: '5 1,8,13 * * *'
+  workflow_dispatch:
+    inputs:
+      scope:
+        description: Section to collect
+        type: choice
+        options: [market, outings]
+        required: true
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  update:
+    if: github.event_name != 'workflow_run'
+    uses: ./.github/workflows/publish-section.yml
+    with:
+      scope: ${{ inputs.scope || (github.event.schedule == '12 1 * * *' && 'outings' || 'market') }}
+    secrets: inherit
+  published-news:
+    if: github.event_name == 'workflow_run' && github.event.workflow_run.event == 'workflow_dispatch' && github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      actions: read
+    outputs:
+      published: ${{ steps.check.outputs.published }}
+    steps:
+      - name: Check that the upstream run published a fresh news edition
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          published=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts" --jq 'any(.artifacts[]; (.name | startswith("site-news-")) and (.expired | not))')
+          echo "published=$published" >> "$GITHUB_OUTPUT"
+  editorial:
+    needs: published-news
+    if: needs.published-news.outputs.published == 'true'
+    uses: ./.github/workflows/publish-section.yml
+    with:
+      scope: news-edit
+    secrets: inherit

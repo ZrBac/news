@@ -1,3 +1,4 @@
+const openNewsFilters = require("./open-news-filters.cjs");
 const { chromium, devices } = require(
   process.env.PLAYWRIGHT_MODULE || "playwright",
 );
@@ -29,7 +30,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     }));
     packet.modelReleases = [releases[0], {...releases[0], id: "model-copy", sourceId: sources[1].id,
       title: "另一来源：示例模型 1.0 正式发布", url: "https://example.com/other-report"}, ...releases.slice(1)];
-    await page.route("**/data/latest.json*", route => route.fulfill({json: packet}));
+    await page.route("**/data/reader.json*", route => route.fulfill({json: packet}));
     await page.goto(base + "/#models");
     await page.evaluate(() => window.newsInitialLoad);
     const data = await page.evaluate(() =>
@@ -41,6 +42,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
       await page.locator('[data-filter="models"]').getAttribute("aria-pressed"),
       "true",
     );
+    await openNewsFilters(page);
     assert(await page.locator("#view-note").isVisible());
     assert.equal(
       await page.locator(".article").count(),
@@ -94,6 +96,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     await page.locator('[data-filter="models"]').click();
     await page.fill("#search", "");
     const source = data.modelReleases[0].sourceId;
+    await openNewsFilters(page);
     await page.selectOption("#source-filter", source);
     assert.equal(
       await page.locator(".article").count(),
@@ -102,6 +105,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
         data.modelReleases.filter((a) => a.sourceId === source).length,
       ),
     );
+    await openNewsFilters(page);
     await page.selectOption("#source-filter", "all");
     for (const width of [320, 390, 768, 1440]) {
       await page.setViewportSize({ width, height: 844 });

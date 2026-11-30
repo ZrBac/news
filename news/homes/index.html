@@ -43,7 +43,7 @@
       <div class="header-inner">
         <a class="brand" href="/"><span class="brand-name">资讯</span></a>
         <div class="header-actions">
-          <a href="/#housing" class="games-link">杭州房价</a
+          <a href="/#housing-market" class="games-link">全市行情</a
           ><button
             id="theme-toggle"
             class="icon-button"
@@ -57,9 +57,7 @@
     <main id="home-book" class="home-page">
       <div class="home-heading">
         <div>
-          <p class="home-eyebrow">关注小区 · 挂牌变化</p>
           <h1 id="homes-title" tabindex="-1">杭州房源</h1>
-          <p class="home-muted">先看求学里、鹭影轩和紫璋台，再比较更宽裕的户型。</p>
         </div>
       </div>
       <section
@@ -69,7 +67,7 @@
       >
         <div class="home-list-heading">
           <div>
-            <h2 id="discover-title">房源列表</h2>
+            <h2 id="discover-title">关注房源</h2>
             <p class="home-muted" id="candidate-summary">正在整理候选房源…</p>
           </div>
         </div>
@@ -83,6 +81,10 @@
         <div class="home-filters home-candidate-filters">
           <label><span class="home-muted">小区范围</span><select id="candidate-community"><option value="priority">优先候选</option><option value="comparison">补充比较</option><option value="watched">全部关注小区</option><option value="all">全部房源</option></select></label>
           <label><span class="home-muted">挂牌上限（万元）</span><input id="candidate-budget" type="number" min="1" max="100000" step="10" value="400" inputmode="decimal" /></label>
+        </div>
+        <details class="home-advanced">
+          <summary>更多筛选</summary>
+          <div class="home-filters home-candidate-filters">
           <label
             ><span class="sr-only">候选范围</span
             ><select id="candidate-scope">
@@ -116,6 +118,7 @@
             </select></label
           >
         </div>
+        </details>
         <p id="candidate-message" class="home-muted" role="status"></p>
         <div
           id="candidate-list"

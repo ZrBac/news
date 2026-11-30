@@ -273,6 +273,33 @@ def holiday_event(article):
     return 'notice-holidays-' + year[1] if year else ''
 
 
+def brief_event(article):
+    notice = holiday_event(article)
+    if notice:
+        return notice
+    # Mission numbers are unique. A return and its replay are one event,
+    # while forecasts, launch, docking and later crew updates stay separate.
+    title = unicodedata.normalize('NFKC', article.get('title', '').rsplit(' - ', 1)[0])
+    mission = re.search(r'神舟\s*([一二三四五六七八九十\d]+)\s*号?', title)
+    if not mission or re.search(r'计划|将于|即将|预计|拟于|推迟|抵京|恢复期|发布会', title):
+        return ''
+    if not re.search(r'成功着陆|顺利着陆|返回.{0,4}(?:全记录|全过程|回顾)|返回舱.{0,4}着陆', title):
+        return ''
+    numeral = mission[1]
+    digits = '零一二三四五六七八九'
+    if not numeral.isdecimal():
+        if any(char not in digits + '十' for char in numeral):
+            return ''
+        tens, sep, ones = numeral.partition('十')
+        if sep and len(tens) <= 1 and len(ones) <= 1:
+            numeral = str((digits.index(tens) if tens else 1) * 10 + (digits.index(ones) if ones else 0))
+        elif len(numeral) == 1:
+            numeral = str(digits.index(numeral))
+        else:
+            return ''
+    return 'space-return-' + numeral
+
+
 def public_notice(article):
     """Narrow fallback for confirmed, broadly applicable service announcements."""
     host = urllib.parse.urlsplit(safe_url(article.get('originalUrl') or article.get('url')) or '').hostname or ''
@@ -313,7 +340,7 @@ def brief_candidates(articles, records=None, limit=5):
     selected, others, counts, seen = [], [], {}, set()
     for article in ranked:
         meta = records.get(article['id'], {}) if records is not None else article.get('editorial', {})
-        key = holiday_event(article) or meta.get('eventId') or re.sub(r'\W', '', article['title'].rsplit(' - ', 1)[0]).casefold()
+        key = brief_event(article) or meta.get('eventId') or re.sub(r'\W', '', article['title'].rsplit(' - ', 1)[0]).casefold()
         keys = {key} | news_trends.topic_keys(article)
         if keys & seen:
             continue

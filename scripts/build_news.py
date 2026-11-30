@@ -133,7 +133,7 @@ def build_news_pages(data, output):
             article = {**article, 'briefPriority': 3}
         elif news.brief_roundup(article):
             article = {**article, 'briefPriority': 0}
-        event = news.holiday_event(article)
+        event = news.brief_event(article)
         return {**article, 'briefEvent': event} if event else article
     data = {**data, **{key: [annotate(a) for a in data[key]] for key in
                       ('articles', 'modelReleases', 'housingArticles') if key in data}}
@@ -239,6 +239,25 @@ def build_news_pages(data, output):
             if article['id'] not in known:
                 brief_articles.append(article)
                 known.add(article['id'])
+        # Keep alternate publisher links even when both reports have left page one.
+        # Attach just the link metadata; the full reports stay in the archive.
+        companions = {}
+        for article in brief_articles:
+            event = article.get('briefEvent') or article.get('editorial', {}).get('eventId')
+            if event:
+                companions.setdefault(event, {})
+        for item in candidates:
+            event = item.get('briefEvent') or item.get('editorial', {}).get('eventId')
+            if event in companions and len(companions[event]) < 8:
+                companions[event].setdefault(item['id'], {k:item[k] for k in
+                    ('id','url','originalUrl','title','sourceId','sourceName','publishedAt') if k in item})
+        for article in brief_articles:
+            event = article.get('briefEvent') or article.get('editorial', {}).get('eventId')
+            other = [r for r in companions.get(event, {}).values() if r['id'] != article['id']
+                     and r['url'] != article['url'] and abs((news.parse_date(r['publishedAt']) -
+                     news.parse_date(article['publishedAt'])).total_seconds()) <= 48 * 3600]
+            if other:
+                article['reports'] = other[:5]
     gaming = [article for article in articles if article.get('category') == 'gaming'][:60]
     latest = {**data, 'articles': articles[:size], 'modelReleases': releases, 'gamingArticles': gaming,
               'housingArticles': housing,
@@ -261,6 +280,37 @@ def build_news_pages(data, output):
                                   'startedAt': quality['startedAt'], 'updatedAt': quality['updatedAt']}
     (output / 'data/latest.json').write_text(
         json.dumps(latest, ensure_ascii=False, separators=(',', ':')) + '\n')
+
+    # Keep latest.json compatible with installed readers. The current shell
+    # opens one compact edition and adds only the section the reader visits.
+    reader = dict(latest)
+    editorial = dict(reader.get('editorial') or {})
+    sections = {
+        'local': {k: reader.pop(k) for k in ('weekendArticles', 'weekendGuide', 'eveningWeather', 'placeUpdates') if k in reader},
+        'housing': {k: reader.pop(k) for k in ('housingArticles', 'housingPrices') if k in reader},
+        'exchange': {k: reader.pop(k) for k in ('exchangeRates',) if k in reader},
+    }
+    sections['local']['editorial'] = {k: editorial.pop(k) for k in
+        ('trip', 'tonight', 'tonightHome', 'placeCatalog', 'research') if k in editorial}
+    # The reader uses the research timestamp and status. Source material for
+    # the editor remains in the collector export.
+    research = sections['local']['editorial'].get('research', {})
+    sections['local']['editorial']['research'] = {k:research[k] for k in ('searchedAt', 'status') if k in research}
+    reader['editorial'] = editorial
+    reader['sections'] = {}
+    for name, section in sections.items():
+        body = json.dumps(section, ensure_ascii=False, separators=(',', ':')).encode()
+        path = '/data/' + name + '.' + hashlib.sha256(body).hexdigest()[:16] + '.json'
+        (output / path.lstrip('/')).write_bytes(body)
+        reader['sections'][name] = path
+    known = {a['id'] for a in reader['articles']}
+    extras, lists = {}, {}
+    for key in ('briefArticles', 'gamingArticles', 'modelReleases'):
+        rows = reader.pop(key)
+        lists[key] = [a['id'] for a in rows]
+        extras.update({a['id']:a for a in rows if a['id'] not in known})
+    reader.update(readingLists=lists, extraArticles=list(extras.values()))
+    (output / 'data/reader.json').write_text(json.dumps(reader, ensure_ascii=False, separators=(',', ':')) + '\n')
 
 
 def main():
@@ -296,7 +346,16 @@ def main():
     digest = hashlib.sha256(old_book).hexdigest()[:12]
     (output / f'assets/news/guide-book.{digest}.json').write_bytes(old_book)
     # New HTML always requests the matching assets, even with cached older releases.
-    homepage = build_places((output / 'index.html').read_text())
+    homepage = (output / 'index.html').read_text()
+    fragments = {}
+    for group in ('hiking', 'cycling', 'rainy', 'camping'):
+        token = '__' + group.upper() + '_PLACES__'
+        fragments[group] = build_places(token)
+        homepage = homepage.replace(token, f'<div id="{group}-cards"></div>')
+        homepage = homepage.replace('__' + group.upper() + '_COUNT__', str(sum(p['group'] == group for p in place_data['places'])))
+    with (output / 'assets/news/outings-data.js').open('a') as asset:
+        asset.write('for (const [group, html] of Object.entries(' + json.dumps(fragments, ensure_ascii=False)
+                    + ')) document.getElementById(group + "-cards").innerHTML = html;\n')
     skeleton = ('<div class="article-placeholder skeleton" aria-hidden="true"><div class="article-body">'
                 '<span class="skeleton-line short"></span><span class="skeleton-line title"></span>'
                 '<span class="skeleton-line title"></span><span class="skeleton-line"></span>'
@@ -310,12 +369,16 @@ def main():
     watchlist = json.loads((ROOT / 'news/home-watchlist.json').read_text())
     pages['/homes/'] = pages['/homes/'].replace('__HOME_WATCHLIST__',
         json.dumps(watchlist, ensure_ascii=False, separators=(',', ':')).replace('<', '\\u003c'))
+    form = re.search(r'<section\s+id="home-discover".*?</section>', pages['/homes/'], re.S).group()
+    (output / 'assets/news/housing-form.js').write_text(
+        'window.HomeWatchlist=' + json.dumps(watchlist, ensure_ascii=False) + ';\n'
+        + 'document.querySelector("#housing-listings").innerHTML=' + json.dumps(form, ensure_ascii=False) + ';\n')
     pages.update({path: (output / path.lstrip('/') / 'index.html').read_text() for path in static_paths})
     pages = {path: page.replace('__NEWS_SITE_URL__', origin).replace('__NEWS_SITE_HOST__', urlsplit(origin).hostname)
              for path, page in pages.items()}
     shell_files = ['/', '/games/', '/guide/', '/homes/', '/manifest.webmanifest', '/assets/news/icon-180.png',
                    '/assets/news/icon-192.png', '/assets/news/icon-512.png']
-    for filename in ('compat.js', 'compat.css', 'archive.js', 'personal.js', 'exchange-core.js', 'outings-data.js', 'outings-library.js', 'outings-profile.js', 'editorial.js', 'tonight-data.js', 'tonight-journal.js', 'tonight.js', 'outing-now.js', 'app.js', 'pwa.js', 'style.css', 'favicon.svg', 'games.css', 'games-core.js', 'games.js', 'table-games.css', 'table-games-core.js', 'table-games.js', 'extra-games.css', 'extra-games-core.js', 'extra-games.js', 'casual-games.css', 'casual-games-core.js', 'casual-games.js', 'guide-core.js', 'guide.js', 'guide.css', 'guide-index.json', 'homes-core.js', 'home-finder.js', 'homes.css'):
+    for filename in ('compat.js', 'compat.css', 'sections.js', 'housing-form.js', 'outing-editor.js', 'archive.js', 'personal.js', 'exchange-core.js', 'outings-data.js', 'outings-library.js', 'outings-profile.js', 'editorial.js', 'tonight-data.js', 'tonight-journal.js', 'tonight.js', 'outing-now.js', 'app.js', 'pwa.js', 'style.css', 'favicon.svg', 'games.css', 'games-core.js', 'games.js', 'table-games.css', 'table-games-core.js', 'table-games.js', 'extra-games.css', 'extra-games-core.js', 'extra-games.js', 'casual-games.css', 'casual-games-core.js', 'casual-games.js', 'guide-core.js', 'guide.js', 'guide.css', 'guide-index.json', 'homes-core.js', 'home-finder.js', 'homes.css'):
         asset = output / 'assets/news' / filename
         digest = hashlib.sha256(asset.read_bytes()).hexdigest()[:12]
         versioned = asset.with_name(f'{asset.stem}.{digest}{asset.suffix}')
@@ -352,17 +415,21 @@ def main():
         folder = output / alias
         folder.mkdir(parents=True, exist_ok=True)
         (folder / 'index.html').write_text(pages[page])
+    eager_home = re.sub(r'<meta data-section-asset=[^>]+>', '', pages['/'])
     news_shell = list(dict.fromkeys(['/', '/manifest.webmanifest',
         '/assets/news/icon-180.png', '/assets/news/icon-192.png', '/assets/news/icon-512.png',
-        *re.findall(r'/assets/news/[\w.-]+\.[a-f0-9]{12}\.(?:json|js|css|svg)\b', pages['/'])]))
+        *re.findall(r'/assets/news/[\w.-]+\.[a-f0-9]{12}\.(?:json|js|css|svg)\b', eager_home)]))
     game_shell = list(dict.fromkeys([*news_shell, '/games/',
         *re.findall(r'/assets/news/[\w.-]+\.[a-f0-9]{12}\.(?:json|js|css|svg)\b', pages['/games/'])]))
     guide_shell = list(dict.fromkeys(['/', '/guide/', '/manifest.webmanifest',
         '/assets/news/icon-180.png', '/assets/news/icon-192.png', '/assets/news/icon-512.png',
-        *re.findall(r'/assets/news/[\w.-]+\.[a-f0-9]{12}\.(?:json|js|css|svg)\b', pages['/'] + pages['/guide/'])]))
+        *re.findall(r'/assets/news/[\w.-]+\.[a-f0-9]{12}\.(?:json|js|css|svg)\b', eager_home + pages['/guide/'])]))
     homes_shell = list(dict.fromkeys([*news_shell, '/homes/',
         *re.findall(r'/assets/news/[\w.-]+\.[a-f0-9]{12}\.(?:json|js|css|svg)\b', pages['/homes/'])]))
     worker = worker.replace('__SHELL_FILES__', json.dumps(shell_files))
+    sections = {name: re.findall(r'<meta data-section-asset="' + name + r'" content="([^"]+)"', pages['/'])
+                for name in ('local', 'housing', 'exchange')}
+    worker = worker.replace('__SECTION_ASSETS__', json.dumps(sections))
     worker = worker.replace('__NEWS_SHELL__', json.dumps(news_shell))
     worker = worker.replace('__GAMES_SHELL__', json.dumps(game_shell))
     worker = worker.replace('__GUIDE_SHELL__', json.dumps(guide_shell))
@@ -392,6 +459,7 @@ def main():
     exchange_file = ROOT / 'news/data/exchange.json'
     data['exchangeRates'] = (json.loads(exchange_file.read_text()) if exchange_file.exists() else
                             data.get('exchangeRates') or json.loads((ROOT / 'news/exchange-rates.json').read_text()))
+    (output / 'data/exchange.json').write_text(json.dumps(data['exchangeRates'], ensure_ascii=False, separators=(',', ':')) + '\n')
     (output / 'data/news.json').write_text(json.dumps(data, ensure_ascii=False, separators=(',', ':')) + '\n')
     build_news_pages(data, output)
     from outing_now import build as build_outing_now
@@ -401,7 +469,8 @@ def main():
     if datetime.fromisoformat(updated_at.replace('Z', '+00:00')).tzinfo is None:
         raise SystemExit('News timestamp must include a timezone')
     (output / 'data/status.json').write_text(json.dumps({
-        'updatedAt': updated_at, 'newsCheckedAt': data.get('newsCheckedAt', updated_at)}) + '\n')
+        'updatedAt': updated_at, 'newsCheckedAt': data.get('newsCheckedAt', updated_at),
+        **({'siteRevision': os.environ['SITE_COMMIT']} if os.environ.get('SITE_COMMIT') else {})}) + '\n')
     items = ''.join(f'<item><title>{escape(a["title"])}</title><link>{escape(a["url"])}</link><guid>{escape(a["url"])}</guid><pubDate>{format_datetime(datetime.fromisoformat(a["publishedAt"].replace("Z", "+00:00")))}</pubDate><description>{escape(a["excerpt"])}</description></item>' for a in data['articles'][:50])
     (output / 'news.xml').write_text('<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>资讯</title><link>' + site_url('/') + '</link><description>综合热点与 AI 科技资讯。摘要来自原始资讯源。</description>' + items + '</channel></rss>')
     urls = [site_url(path) for path in ('/', '/games/', '/guide/')]

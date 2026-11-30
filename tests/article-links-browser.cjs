@@ -1,3 +1,4 @@
+const openNewsFilters = require("./open-news-filters.cjs");
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -23,7 +24,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
       url:"https://publisher.example/fallback",originalUrl:"javascript:alert(1)"};
     latest.articles = [direct, fallback];
     delete latest.archive;
-    await page.route("**/data/latest.json*", (route) =>
+    await page.route("**/data/reader.json*", (route) =>
       route.fulfill({ json: latest }),
     );
     await page.goto(base + "/#all");
@@ -49,6 +50,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
       await link(direct.id).getAttribute("href"),
       direct.originalUrl,
     );
+    await openNewsFilters(page);
     await page.locator(".reading-options summary").click();
     const pendingDownload = page.waitForEvent("download");
     await page.locator("#export-bookmarks").click();
@@ -61,6 +63,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     await page.evaluate(() => localStorage.removeItem("zrbac-news-saved-v1"));
     await page.reload({ waitUntil: "domcontentloaded" });
     await page.evaluate(() => window.newsInitialLoad);
+    await openNewsFilters(page);
     await page.locator(".reading-options summary").click();
     await page.locator("#bookmarks-file").setInputFiles({
       name: "bookmarks.json",

@@ -79,8 +79,8 @@
       return true;
     });
     choices.sort((a,b) => Number(!!b.progress) - Number(!!a.progress) ||
-      Number(!!b.live) - Number(!!a.live) || Number(b.liked) - Number(a.liked) ||
-      Number(!!b.project) - Number(!!a.project) ||
+      Number(!!b.project) - Number(!!a.project) || Number(b.liked) - Number(a.liked) ||
+      Number(!!b.live) - Number(!!a.live) ||
       (round === 0 ? Number(!!b.generated) - Number(!!a.generated) : 0) ||
       hash(today + round + a.id) - hash(today + round + b.id));
     // Keep different kinds within the first three; do not fill the screen with
@@ -90,7 +90,7 @@
     for (const pick of choices) if (!diverse.includes(pick)) diverse.push(pick);
     if (!late && preferences.energy === "active" && !diverse.slice(0,3).some(p => p.setting !== "home")) {
       const index = diverse.findIndex(p => p.setting !== "home");
-      if (index > 2) diverse.splice(2, 0, diverse.splice(index, 1)[0]);
+      if (index > 2 && !diverse[2].progress) diverse.splice(2, 0, diverse.splice(index, 1)[0]);
     }
     return {choices:diverse, weather, today, late};
   }
@@ -173,7 +173,7 @@
         ${p.project ? recordingMarkup(p, recordingOpen.has(p.id)) : ""}
       </li>`;
     }).join("");
-    panel.innerHTML = `<div class="trip-heading"><h2>今晚做点什么</h2><span>${esc(today.slice(5).replace("-","/"))}</span></div>
+    panel.innerHTML = `<div class="trip-heading"><h2>今晚接着做</h2><span>${esc(today.slice(5).replace("-","/"))}</span></div>
       <div class="tonight-controls">
         <div class="tonight-arrival" role="group" aria-label="到家时间">${[19,21].map(h => `<button data-tonight-arrival="${h}" aria-pressed="${preferences.arrival === h}">${h} 点到家</button>`).join("")}</div>
         <div class="tonight-energy" role="group" aria-label="今晚精力">${[["active","有精神"],["easy","有点累"]].map(([key,label]) => `<button data-tonight-energy="${key}" aria-pressed="${preferences.energy === key}">${label}</button>`).join("")}</div>
@@ -288,6 +288,7 @@
       if (arrival) preferences.arrival = Number(arrival.dataset.tonightArrival);
       if (energy) preferences.energy = energy.dataset.tonightEnergy;
       try { localStorage.setItem(preferenceKey, JSON.stringify(preferences)); } catch (_) {}
+      window.dispatchEvent(new Event("tonight-conditions-change"));
       expanded = false; round = 0; message = ""; render(...lastRender); return;
     }
     const feedback = event.target.closest("[data-tonight-feedback]");
@@ -327,5 +328,5 @@
     if (signature !== JSON.stringify([today, late, weather, choices.map(p => p.id)])) render(...lastRender);
   }, 60000);
   function reveal(id) {expanded=true;if(lastRender)render(...lastRender);const card=[...document.querySelectorAll('[data-tonight-id]')].find(c=>c.dataset.tonightId===id);card?.scrollIntoView({behavior:'smooth',block:'center'});}
-  window.NewsTonight = {render,journalMarkup,reveal};
+  window.NewsTonight = {render, journalMarkup, reveal, conditions: () => ({...preferences})};
 })();

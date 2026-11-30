@@ -105,6 +105,25 @@
     window.ExtraGames.close();
     window.CasualGames.close();
     kind = location.hash.slice(1);
+    const cards = [...document.querySelectorAll(".game-list .game-card")];
+    const opened = cards.find(card => card.hash === "#" + kind);
+    try {
+      if (opened) localStorage.setItem("news-last-game", kind);
+      else {
+        const last = localStorage.getItem("news-last-game");
+        const card = cards.find(link => link.hash === "#" + last);
+        document.querySelector(".last-game-label")?.remove();
+        if (card) {
+          const label = document.createElement("small");
+          label.className = "last-game-label";
+          const family = ["jump","match","mines"].includes(last) ? "casual" :
+            ["spider","sudoku"].includes(last) ? "table" : "extra";
+          label.textContent = localStorage.getItem("zacai-" + family + "-" + last + "-v1") ? "继续上次" : "上次玩过";
+          card.querySelector("strong").before(label);
+          card.parentElement.prepend(card);
+        }
+      }
+    } catch (_) {}
     if (["jump", "match", "mines"].includes(kind)) {
       state = null;
       $("#library").hidden = true;

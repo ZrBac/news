@@ -15,7 +15,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     page.on("request", (r) => {
       if (r.url().includes("/data/archive/")) archives.push(r.url());
     });
-    await page.goto(base + "/#housing");
+    await page.goto(base + "/#housing-market");
     await page.evaluate(() => window.newsInitialLoad);
     await page.locator(".price-card").first().waitFor();
     assert.equal(await page.locator("#section-title").innerText(), "杭州房价");
@@ -44,9 +44,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
       .allTextContents();
 
     assert.equal(await page.locator(".housing-links a").count(), 3);
-    const data = await page.evaluate(() =>
-      JSON.parse(localStorage.getItem("zrbac-news-cache-v1")),
-    );
+    const data = await (await page.request.get(base + "/data/latest.json")).json();
     assert(
       data.housingArticles.length > 6 && data.housingArticles.length <= 60,
     );
@@ -84,6 +82,9 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     await page.locator(".saved-link").click();
     assert.equal(await page.locator(".article").count(), 1);
     await page.locator('[data-filter="housing"]').click();
+    assert(await page.locator('#candidate-community').isVisible(), '房源筛选是默认入口');
+    assert.equal(await page.locator('#housing-market-panel').getAttribute('open'), null);
+    await page.locator('#housing-market-panel > summary').click();
     assert.equal(await page.locator(".housing-news .article").count(), 6);
 
     assert.equal(
@@ -148,6 +149,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     await page.waitForFunction(() => !!navigator.serviceWorker.controller);
     await context.setOffline(true);
     await page.reload();
+    await page.locator("#housing-market-panel > summary").click();
     await page.locator(".price-card").first().waitFor();
     assert.deepEqual(
       await page.locator(".price-value").allTextContents(),
@@ -172,6 +174,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     assert.equal(await page.locator(".article").count(), 12);
     assert.equal(await page.locator("#housing-prices").isVisible(), false);
     await page.locator('[data-filter="housing"]').click();
+    await page.locator("#housing-market-panel > summary").click();
     assert(await page.locator(".price-card").first().isVisible());
     assert.deepEqual(errors, []);
     const staleContext = await browser.newContext({ ...devices["iPhone 13"] });
@@ -198,10 +201,10 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     ];
     fixture.housingPrices.market.cric.periodStart = "2020-01-01";
     fixture.housingPrices.market.cric.periodEnd = "2020-01-31";
-    await stalePage.route("**/data/latest.json*", (route) =>
+    await stalePage.route("**/data/reader.json*", (route) =>
       route.fulfill({ json: fixture }),
     );
-    await stalePage.goto(base + "/#housing");
+    await stalePage.goto(base + "/#housing-market");
     await stalePage.evaluate(() => window.newsInitialLoad);
     const oldCard = stalePage.locator(".price-card").first();
     assert.match(await oldCard.innerText(), /41,320/);

@@ -57,6 +57,13 @@ class CoverageTests(unittest.TestCase):
         for title in ('某大学2027年放假安排公布', '2027年春节放假安排', '2027年放假安排预测'):
             self.assertEqual(news.holiday_event(dict(other, title=title, excerpt='')), '')
 
+    def test_same_mission_return_and_replay_share_an_event(self):
+        key = lambda title: news.brief_event(dict(self.notice, title=title))
+        self.assertEqual(key('神舟二十三号载人飞船返回舱成功着陆'), key('圆满成功！神舟23号返回全记录 - 央广网'))
+        self.assertTrue(key('神舟二十三号返回全记录'))
+        for title in ('神舟二十三号将于明天着陆', '神舟二十三号航天员平安抵京', '神舟二十四号返回全记录'):
+            self.assertNotEqual(key(title), key('神舟二十三号返回全记录'))
+
     def test_major_announcements_survive_busy_feeds_and_source_caps(self):
         filler = [dict(self.notice, id='f' + str(i), title='一般社区动态' + str(i),
                        sourceId='filler', url='https://example.com/' + str(i),
@@ -65,10 +72,12 @@ class CoverageTests(unittest.TestCase):
                           category='general', publishedAt='2026-11-05T07:00:00Z',
                           editorial={'eventId': 'event-' + str(i) * 24, 'priority': 3}) for i in range(3)]
         with tempfile.TemporaryDirectory() as folder:
-            builder.build_news_pages({'updatedAt': news.iso(self.now), 'articles': filler + [self.notice] + important}, Path(folder))
+            builder.build_news_pages({'updatedAt': news.iso(self.now), 'articles': filler + [self.notice, dict(self.notice, id='second-outlet',
+                sourceId='second', url='https://www.ithome.com/1/another-notice.htm')] + important}, Path(folder))
             data = json.loads((Path(folder) / 'data/latest.json').read_text())
         self.assertNotIn('holiday', {a['id'] for a in data['articles']})
         selected = {a['id']: a for a in data['briefArticles']}
+        self.assertEqual(selected['holiday']['reports'][0]['id'], 'second-outlet')
         self.assertEqual(selected['holiday']['briefPriority'], 3)
         self.assertEqual(selected['holiday']['briefEvent'], 'notice-holidays-2027')
         self.assertTrue(all(a['id'] in selected for a in important))

@@ -129,7 +129,7 @@
     const kind = { "hiking-places": "hiking", "cycling-places": "cycling", "camping-places": "camping" }[group];
     return kind ? { type: "outdoor", kind } : outingActivity("culture", place.dataset.search + " " + place.querySelector("h3").textContent);
   }
-  const outingExcluded = window.OutingLibrary.excluded;
+
   function outingInfo(article) {
     const info = { ...article.outing };
     if (/露营|营地|野营/.test(article.title)) info.type = "camping";
@@ -161,7 +161,7 @@
     );
   }
   function outingMatches(article) {
-    if (outingExcluded.test(article.title)) return false;
+    if (window.OutingLibrary.excluded.test(article.title)) return false;
     const info = outingInfo(article);
     const today = dayOf(Date.now());
     if (info.cancelled || (outingDates(info) && info.end < today)) return false;
@@ -284,7 +284,10 @@
   function renderWeekendTools() {
     const panel = $("#weekend-tools");
     panel.hidden = state.view !== "local";
-    if (!panel.hidden) { window.OutingLibrary.render(state.data, formatTime); renderPlaceUpdates(); }
+    $("#search").placeholder = panel.hidden ? "搜索资讯" : "搜索活动、地点或玩法";
+    if (panel.hidden) { $("#outing-places").hidden = true; return 0; }
+    window.OutingLibrary.render(state.data, formatTime);
+    renderPlaceUpdates();
     const words = state.query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
     const searchExpansion = (details, searching) => {
       if (searching) {
@@ -375,14 +378,16 @@
         .join("")}</div>
       ${state.outingType === "outdoor" ? `<div class="outing-subtypes" role="group" aria-label="户外玩法">${Object.entries({ all: "全部户外", ...outingKinds }).map(([key, label]) => `<button data-outing-kind="${key}" aria-pressed="${state.outingKind === key}">${escape(label)}</button>`).join("")}</div>` : ""}
       <details class="outing-update-info"${updatesOpen ? " open" : ""}><summary>更新说明</summary>
-      <p class="outing-checked">每天9—21点每两小时检查来源，16点额外更新去处；每天9点、16点补充检索（北京时间，采集发布需要几分钟）。${escape(researched || last)}活动时间与报名以原文为准。</p></details>${campingNote}`;
+      <p class="outing-checked">每天9点、16点左右检查活动和地点来源，并补充检索（北京时间，采集发布需要几分钟）。${escape(researched || last)}活动时间与报名以原文为准。</p></details>${campingNote}`;
     return referenceCount;
   }
   // Reuse the same controls and event listeners in news and outings. DOM order
   // matches reading/tab order; no duplicate search or source fields are needed.
   let outingControlHomes;
+  const compactScreen = matchMedia('(max-width: 760px)');
   function renderOutingLayout() {
     const local = state.view === "local";
+    const compact = compactScreen.matches && !["exchange", "housing"].includes(state.view);
     if (!outingControlHomes) {
       outingControlHomes = [
         ["#load-notice", "#outing-load-status"],
@@ -390,7 +395,7 @@
         ["#outing-filters", "#outing-library-content"], ["#outing-library-updates", "#outing-library-content"],
         ["#outing-places", "#outing-library-content"], ["#outing-news-panel", "#outing-library-content"],
         [".source-select", "#outing-source-controls"], ["#date-trigger", "#outing-source-controls"],
-        ["#date-panel", "#outing-filters"], [".reading-options", "#outing-filters"],
+        ["#date-panel", "#outing-filters"], [".reading-options", "#outing-filters"], ["#view-note", "#outing-filters"],
         ["#weekend-tools", "#outing-topic-controls"], ["#result-count", "#outing-catalog-count"],
         ["#articles", "#outing-news-content"], ["#load-more", "#outing-news-content"], ["#list-end", "#outing-news-content"],
       ].map(([selector, target]) => {
@@ -400,18 +405,20 @@
       });
     }
     for (const { node, home, target } of outingControlHomes) {
-      if (local && node.parentNode !== target) target.insertBefore(node, target.id === "outing-filters" ? $("#outing-filter-reset") : null);
-      else if (!local && node.previousSibling !== home) home.after(node);
+      const fold = [".source-select", "#date-trigger", "#date-panel", ".reading-options", "#view-note"].some(s => node.matches(s));
+      const move = local || compact && fold;
+      if (move && node.parentNode !== target) target.insertBefore(node, target.id === "outing-filters" ? $("#outing-filter-reset") : null);
+      else if (!move && node.previousSibling !== home) home.after(node);
     }
     $("#outing-catalog-heading").hidden = !local;
     $("#outing-load-status").hidden = !local || $("#load-notice").hidden;
     $("#outing-library").hidden = !local || state.outingMode === "tonight";
     $("#outing-adjust").hidden = !local || state.outingMode === "tonight";
     $("#outing-refresh-notice").hidden = !local || state.outingMode === "tonight" || !$("#outing-refresh-notice").textContent;
-    $("#outing-filter-toggle").hidden = !local;
-    $("#outing-filters").hidden = !local || !state.outingFiltersOpen;
+    $("#outing-filter-toggle").hidden = !local && !compact;
+    $("#outing-filters").hidden = !(local || compact) || !state.outingFiltersOpen;
     $("#outing-filter-toggle").setAttribute("aria-expanded", String(state.outingFiltersOpen));
-    const count = [state.outingType !== "all", state.outingKind !== "all", state.outingRange !== "weekend", state.source !== "all", !!state.date].filter(Boolean).length;
+    const count = [state.outingType !== "all", state.outingKind !== "all", state.outingRange !== "weekend", state.source !== "all", !!state.date && !(state.view === "brief" && state.date === dayOf(Date.now()))].filter(Boolean).length;
     $("#outing-filter-toggle").textContent = `筛选${count ? ` · ${count}` : ""}`;
     $("#outing-filter-toggle").classList.toggle("active", count > 0);
     $("#search").setAttribute("aria-label", local ? "搜索全部活动、地点或玩法" : "搜索资讯标题和摘要");
@@ -535,7 +542,7 @@
   }
   function articleCard(article, index) {
     const saved = state.saved.has(article.id);
-    const outingRecord = article.category === "local" ? window.OutingLibrary.articleRecord(article) : null;
+    const outingRecord = state.view === "local" ? window.OutingLibrary.articleRecord(article) : null;
     const wanted = outingRecord && window.OutingProfile.snapshot().records.some(r=>r.id===outingRecord.id && r.status==="want");
     const source = sourceFor(article);
     const read = window.NewsPersonal?.isRead(article.id);
@@ -1022,7 +1029,7 @@
         ${backup ? '<p class="price-status">中指云本轮暂未能核实，补充展示克而瑞公开周报，口径以原文为准。</p>' : status && status.status !== "ok" ? `<p class="price-status">${escape(housingIssue(status))}，保留已收录价格。</p>` : ""}</section>`;
       })
       .join("");
-    panel.innerHTML = `<a class="housing-home-book" href="/homes/live/"><span><strong>关注房源 · 110㎡以上</strong><small>求学里、鹭影轩、紫璋台等，每天检查挂牌变化</small></span><span aria-hidden="true">→</span></a><h2 class="city-price-heading">杭州整体成交</h2><p class="price-intro">新房成交均价按周、二手房及其他月度统计按月发布。随网站自动检查，没有新数据时保留上次结果。</p>
+    panel.innerHTML = `<p class="price-intro">新房成交均价按周、二手房及其他月度统计按月发布。随网站自动检查，没有新数据时保留上次结果。</p>
       ${data.checkedAt ? `<p class="price-published housing-checked">最近检查 ${escape(formatTime(data.checkedAt))}（北京时间）；数据日期以各项统计期为准。</p>` : ""}
       <div class="housing-links" aria-label="楼盘信息查询">
         <button type="button" class="text-button" data-housing-jump>楼盘动态 ↓</button>
@@ -1051,6 +1058,8 @@
       );
   }
   window.addEventListener("resize", revealCategory);
+  compactScreen.addListener(() => renderOutingLayout());
+  let pendingView;
   function render() {
     const titles = {
       all: "最新资讯",
@@ -1074,6 +1083,7 @@
       ? state.outingMode === "tonight" ? "今晚做点什么" : "周末去处"
       : titles[state.view] || titles.all) + " · 资讯";
     const outings = state.view === "local";
+    $("#housing-market-panel").hidden = $("#housing-listings").hidden = state.view !== "housing";
     $(".filter-tabs").hidden = outings;
     $(".sidebar").hidden = outings;
     $(".main-layout").classList.toggle("outings-view", outings);
@@ -1087,6 +1097,37 @@
       if (el.dataset.outingMode === state.outingMode) el.setAttribute("aria-current", "page");
       else el.removeAttribute("aria-current");
     });
+    const data = state.data, view = state.view;
+    const preparing = window.NewsSections.prepare(view, data, requestJSON);
+    const progress = $("#section-progress");
+    const staleSection = window.NewsSections.isStale(view, data);
+    progress.hidden = !preparing && !staleSection;
+    if (staleSection) progress.textContent = "当前离线，显示上次打开此栏目的资料。";
+    $("#outing-records").hidden = !outings || !!preparing;
+    $("#tonight-plans").hidden = !outings || state.outingMode !== "tonight" || !!preparing;
+    $("#outing-recommendations").hidden = !outings || !!preparing;
+    $("#housing-prices").hidden = view !== "housing";
+    $("#exchange-rates").hidden = view !== "exchange";
+    $("#news-content").classList.toggle("housing-view", view === "housing");
+    $("#news-content").classList.toggle("exchange-view", view === "exchange");
+    $("#articles").hidden = !!preparing;
+    if (preparing) {
+      progress.textContent = "正在加载栏目…";
+      $("#load-more").hidden = $("#list-end").hidden = true;
+      $("#housing-prices").hidden = $("#exchange-rates").hidden = true;
+      $("#outing-now").hidden = $("#outing-adjust").hidden = $("#outing-library").hidden = true;
+      if (pendingView !== preparing) {
+        pendingView = preparing;
+        preparing.then(() => {
+          if (state.data === data && state.view === view) { validateData(data); render(); ensureArticles(); }
+        }, () => {
+          if (state.data !== data || state.view !== view) return;
+          progress.innerHTML = '栏目暂未加载。<button class="text-button" data-retry-section>重试</button>';
+        });
+      }
+      return;
+    }
+    if (outings && !data) return;
     window.NewsTonight?.render(state.data || {}, state, formatTime);
     $$("[data-view]").forEach((el) => {
       const active =
@@ -1162,10 +1203,12 @@
     renderHousingPrices();
     renderExchangeRates();
     const referenceCount = renderWeekendTools();
-    $("#outing-library-count").textContent = `${window.OutingLibrary.places().length} 个地点`;
-    renderOutingSuggestion();
-    window.NewsEditorial?.render(state.data, state, formatTime);
-    window.NewsEditorial?.renderRecords(state.data, state, formatTime);
+    if (outings) {
+      $("#outing-library-count").textContent = `${window.OutingLibrary.places().length} 个地点`;
+      renderOutingSuggestion();
+    }
+    window.NewsEditorial?.render?.(state.data, state, formatTime);
+    window.NewsEditorial?.renderRecords?.(state.data, state, formatTime);
     if (outings && (state.query || state.source !== "all" || state.date || state.outingType !== "all")) $("#outing-news-panel").open = true;
     const articles = matchingArticles();
     $("#outing-news-count").textContent = `${articles.length} 条消息 · 按发布时间`;
@@ -1179,7 +1222,7 @@
         ? `已加载 ${articles.length} 条资讯`
         : `${articles.length} 条资讯`;
     if (state.view === "housing")
-      $("#result-count").textContent = "成交数据 · 楼盘动态";
+      $("#result-count").textContent = "挂牌变化";
     if (state.view === "exchange")
       $("#result-count").textContent = "美元 · 日元 · 泰铢";
     if (state.view === "local")
@@ -1214,7 +1257,9 @@
       partial || !articles.length || articles.length > state.limit;
   }
   function route(scroll = false) {
-    const hash = location.hash === "#tonight" ? "local" : location.hash.slice(1);
+    const hash = location.hash === "#tonight" ? "local" :
+      location.hash === "#housing-market" ? "housing" : location.hash.slice(1);
+    $("#housing-market-panel").open = location.hash === "#housing-market";
     if (hash === "news-content" || hash === "section-title") {
       if (!state.data) return;
       render();
@@ -1343,7 +1388,7 @@
   function renderSourceFilter() {
     const catalog = state.data.archive?.categories;
     const ids =
-      state.view === "local" ? new Set((state.data.weekendArticles || []).filter(a=>!outingExcluded.test(a.title)).map(a=>a.sourceId)) : state.view === "saved"
+      state.view === "local" ? new Set((state.data.weekendArticles || []).filter(a=>!window.OutingLibrary.excluded.test(a.title)).map(a=>a.sourceId)) : state.view === "saved"
         ? new Set(
             [...state.saved.values()]
               .filter(
@@ -1998,6 +2043,13 @@
     saveOutingSuggestion();
   });
   function validateData(data) {
+    if (data?.readingLists && Array.isArray(data.extraArticles) && Array.isArray(data.articles)) {
+      const byId = new Map([...data.extraArticles, ...data.articles].filter(validArticle).map(a => [a.id, a]));
+      for (const key of ["briefArticles", "gamingArticles", "modelReleases"])
+        data[key] = (data.readingLists[key] || []).map(id => byId.get(id)).filter(Boolean);
+      delete data.readingLists;
+      delete data.extraArticles;
+    }
     if (
       !data ||
       !Array.isArray(data.articles) ||
@@ -2117,6 +2169,7 @@
     );
   }
   function persistData(data) {
+    data = window.NewsSections.newsSnapshot(data);
     try {
       localStorage.setItem(
         cacheKey,
@@ -2151,6 +2204,7 @@
       searchTimer ||
       hasBriefSnapshot() ||
       ["saved", "housing", "exchange"].includes(state.view) ||
+      state.view === "local" && state.data?.sections?.local ||
       hasSectionSnapshot() ||
       !hasArchive()
     )
@@ -2304,7 +2358,7 @@
     }
     return validateData(
       await requestJSON(
-        fresh ? "/data/latest.json?retry=" + Date.now() : "/data/latest.json",
+        fresh ? "/data/reader.json?retry=" + Date.now() : "/data/reader.json",
         { cache: fresh ? "no-store" : "no-cache" },
         30000,
       ),
@@ -2525,10 +2579,19 @@
           { credentials: "omit", cache: "no-store" },
           15000,
         );
-        if (result.status === "ready" || outings && (result.status === "failed" || first && resume)) {
+        // The raw news edition can be live while summaries are still being written.
+        let newsPublished = false;
+        if (!outings && result.status === "running") {
+          try {
+            const version = await requestJSON("/data/status.json", {cache:"no-cache"}, 4000);
+            newsPublished = Date.parse(version.newsCheckedAt) > baseline;
+          } catch (_) {}
+        }
+        if (result.status === "ready" || newsPublished || outings && (result.status === "failed" || first && resume)) {
           const data = await fetchData(false, outings);
+          if (outings) await window.NewsSections.prepare("local", data, requestJSON);
           if (outings && finishOutingRefresh(data, outingRefreshJob)) return;
-          if (Date.parse(data.updatedAt) > baseline) {
+          if (Date.parse(data.updatedAt) > baseline && (!newsPublished || Date.parse(data.newsCheckedAt) > baseline)) {
             showData(data, true);
             $("#load-notice").hidden = true;
             if (!outings) {
@@ -2579,7 +2642,7 @@
   window.addEventListener("online", () => {
     if ($("#refresh-notice").textContent.includes("当前离线"))
       $("#refresh-notice").hidden = true;
-    load(true, true).then(resumeOutingRefresh);
+    load(true, true).then(() => { render(); resumeOutingRefresh(); });
   });
   window.addEventListener("offline", () => {
     if (state.data) {
@@ -2588,7 +2651,13 @@
     }
   });
   route();
-  window.newsInitialLoad = load(false, true);
+  window.newsInitialLoad = load(false, true).then(async loaded => {
+    if (pendingView) await pendingView.catch(() => {});
+    return loaded;
+  });
+  $("#section-progress").addEventListener("click", e => {
+    if (e.target.closest("[data-retry-section]")) load(true, false, true).then(render);
+  });
   window.newsInitialLoad.then(() => {
     if (outingRefreshJob) {
       outingProgress(outingRefreshJob.message);

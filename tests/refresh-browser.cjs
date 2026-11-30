@@ -1,3 +1,4 @@
+const openNewsFilters = require("./open-news-filters.cjs");
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
 const assert = require("node:assert/strict");
 const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
@@ -22,6 +23,10 @@ const endpoint = process.env.NEWS_REFRESH_ENDPOINT || "https://news-refresh.9440
     const visibleSources = new Set(original.articles.filter(a => a.category === "sports").map(a => a.sourceId));
     const selectedSource = original.archive.categories.sports.find(id => !visibleSources.has(id)) || "chinanews-sports";
     let mode = "running";
+    let jobStatus = "running";
+    await page.route("**/data/status.json", route => route.fulfill({json:{
+      updatedAt:updated.updatedAt, newsCheckedAt:updated.newsCheckedAt
+    }}));
     let posts = 0;
     await page.route(endpoint + "**", (route) => {
       const request = route.request();
@@ -30,16 +35,17 @@ const endpoint = process.env.NEWS_REFRESH_ENDPOINT || "https://news-refresh.9440
       return route.fulfill({
         headers: { "Access-Control-Allow-Origin": "*" },
         json: {
-          status: request.url().endsWith("/status") ? "ready" : mode,
+          status: request.url().endsWith("/status") ? jobStatus : mode,
           baselineAt: original.updatedAt,
         },
       });
     });
     await page.goto(base + "/#sports", { waitUntil: "networkidle" });
     await page.locator(".article").first().waitFor();
+    await openNewsFilters(page);
     await page.selectOption("#source-filter", selectedSource);
     await page.locator(".article").first().waitFor();
-    await page.route("**/data/latest.json*", (route) =>
+    await page.route("**/data/reader.json*", (route) =>
       route.fulfill({ json: updated }),
     );
     await page.click("#refresh-news");
@@ -54,6 +60,7 @@ const endpoint = process.env.NEWS_REFRESH_ENDPOINT || "https://news-refresh.9440
     assert.equal(await page.inputValue("#source-filter"), selectedSource);
     await page.locator(".article").first().waitFor();
     assert(!(await page.locator("#refresh-news").isDisabled()));
+    jobStatus = "ready";
     // An already-running outing publication must not claim new news was fetched.
     updated.updatedAt = new Date(Date.now()).toISOString();
     updated.newsCheckedAt = original.newsCheckedAt || original.updatedAt;

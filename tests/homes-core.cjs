@@ -19,3 +19,15 @@ test("Watch matching separates phases, preferred sizes and room counts", () => {
   assert.equal(H.watchCommunity({...item,name:"协安紫郡",title:"紫郡东苑大三房"},groups).id,"zijundongyuan");
   assert.equal(H.candidateFits({...item,name:"万科融信西雅图",areas:[108,108]}),false);
 });
+
+test("Recent listing changes distinguish asking prices from project references", () => {
+  const now = Date.parse("2026-11-30T12:00:00Z");
+  const item = {priceBasis:"listing", total:310, firstSeen:"2026-11-28T00:00:00Z",
+    history:[{at:"2026-11-29T08:00:00Z", changes:{total:{from:320,to:310}}}]};
+  assert.match(H.recentChange(item, now).label, /挂牌降 10 万/);
+  assert.equal(H.recentChange({...item,priceBasis:"project"}, now).label, "来源信息有变化");
+  assert.equal(H.recentChange({...item,total:320}, now).label, "来源信息有变化");
+  assert.equal(H.recentChange({...item,history:[]}, now).label, "新收录");
+  assert.equal(H.recentChange({...item,stale:true}, now), null);
+  assert.equal(H.recentChange(item, now + 8 * 86400000), null);
+});

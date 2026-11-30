@@ -65,15 +65,21 @@
     <script src="/assets/news/compat.js" defer></script>
     <script src="/assets/news/personal.js" defer></script>
     <script src="/assets/news/archive.js" defer></script>
-    <script src="/assets/news/exchange-core.js" defer></script>
-    <script src="/assets/news/outings-data.js" defer></script>
-    <script src="/assets/news/outings-library.js" defer></script>
-    <script src="/assets/news/outings-profile.js" defer></script>
+    <meta data-section-asset="exchange" content="/assets/news/exchange-core.js" />
+    <meta data-section-asset="local" content="/assets/news/outings-data.js" />
+    <meta data-section-asset="local" content="/assets/news/outings-library.js" />
+    <meta data-section-asset="local" content="/assets/news/outings-profile.js" />
     <script src="/assets/news/editorial.js" defer></script>
-    <script src="/assets/news/tonight-data.js" defer></script>
-    <script src="/assets/news/tonight-journal.js" defer></script>
-    <script src="/assets/news/tonight.js" defer></script>
-    <script src="/assets/news/outing-now.js" defer></script>
+    <meta data-section-asset="local" content="/assets/news/tonight-data.js" />
+    <meta data-section-asset="local" content="/assets/news/tonight-journal.js" />
+    <meta data-section-asset="local" content="/assets/news/outing-editor.js" />
+    <meta data-section-asset="local" content="/assets/news/tonight.js" />
+    <meta data-section-asset="local" content="/assets/news/outing-now.js" />
+    <meta data-section-asset="housing" content="/assets/news/homes.css" />
+    <meta data-section-asset="housing" content="/assets/news/housing-form.js" />
+    <meta data-section-asset="housing" content="/assets/news/homes-core.js" />
+    <meta data-section-asset="housing" content="/assets/news/home-finder.js" />
+    <script src="/assets/news/sections.js" defer></script>
     <script src="/assets/news/app.js" defer></script>
     <script src="/assets/news/pwa.js" defer></script>
   </head>
@@ -139,7 +145,9 @@
             <a href="#tonight" data-outing-mode="tonight">今晚</a>
             <a href="#local" data-outing-mode="weekend">周末</a>
           </nav>
+          <p id="section-progress" class="view-note" role="status" hidden></p>
           <p id="outing-load-status" class="view-note" hidden></p>
+          <section id="tonight-plans" aria-label="今晚做点什么" hidden></section>
           <details id="outing-now" hidden>
             <summary>现在做什么 <span>即时建议</span></summary>
             <form id="outing-now-form">
@@ -151,12 +159,12 @@
               <textarea id="outing-now-note" maxlength="300" rows="2" placeholder="比如：刚到家有点累，想做点能积累的；或想在附近走走。"></textarea>
               <div class="trip-links"><button type="submit" id="outing-now-submit" class="text-button">给我建议</button><button type="button" id="outing-now-cancel" class="text-button" hidden>取消等待</button></div>
             </form>
-            <p id="outing-now-status" class="trip-note" role="status" aria-live="polite">按当前时间、五常附近天气和共用偏好，现想几个可做的安排。</p>
+            <p id="outing-now-status" class="trip-note" role="status" aria-live="polite">有临时想法时，可按眼下的时间和天气另找安排。</p>
             <section id="outing-now-result" aria-label="即时建议结果" hidden></section>
           </details>
           <div id="outing-records" hidden></div>
-          <section id="tonight-plans" aria-label="今晚做点什么" hidden></section>
           <div id="news-listing">
+          <section id="outing-recommendations" aria-label="本周可选" hidden></section>
           <details id="outing-adjust" hidden>
             <summary>调整推荐</summary>
             <form id="outing-suggestion-form">
@@ -169,7 +177,6 @@
             <p class="trip-note">天气来自 <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a>，预报时间见详情；营业、价格与余位以主办方确认为准。</p>
           </details>
           <p id="outing-refresh-notice" class="view-note" role="status" hidden></p>
-          <section id="outing-recommendations" aria-label="本周可选" hidden></section>
           <details id="outing-library" hidden>
             <summary>自己找地方 <span id="outing-library-count" class="trip-note"></span></summary>
             <div id="outing-library-content"></div>
@@ -249,7 +256,7 @@
             </button>
             <button id="outing-filter-toggle" class="date-button" aria-expanded="false" aria-controls="outing-filters" hidden>筛选</button>
           </div>
-          <section id="outing-filters" aria-label="活动与地点筛选" hidden>
+          <section id="outing-filters" aria-label="筛选条件" hidden>
             <div id="outing-topic-controls"></div>
             <div id="outing-source-controls"></div>
             <button id="outing-filter-reset" class="text-button">清除筛选</button>
@@ -395,7 +402,9 @@
             aria-label="外币兑人民币汇率"
             hidden
           ></section>
-          <section id="housing-prices" aria-label="杭州房价" hidden></section>
+          <section id="housing-listings" class="home-page" hidden></section>
+          <details id="housing-market-panel" hidden><summary>杭州整体成交与楼盘动态</summary>
+          <section id="housing-prices" aria-label="杭州房价" hidden></section></details>
           <details id="outing-news-panel" hidden>
             <summary id="outing-news-heading"><span>更多活动线索</span><span id="outing-news-count"></span></summary>
             <p class="trip-note">尚未全部核实到日期、费用和预约条件；同一活动的报道合并显示。</p>

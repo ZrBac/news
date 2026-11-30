@@ -1,0 +1,170 @@
+name: Publish a section
+
+on:
+  workflow_call:
+    inputs:
+      scope:
+        type: string
+        required: true
+      mode:
+        type: string
+        default: auto
+      force_outings:
+        type: boolean
+        default: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 38
+    permissions:
+      contents: read
+    concurrency:
+      group: section-read-${{ (inputs.scope == 'news-edit' || inputs.scope == 'outings') && 'editor' || inputs.scope }}
+      queue: max
+    outputs:
+      ready: ${{ steps.collect.outputs.ready }}
+    env:
+      NEWS_SITE_URL: ${{ secrets.NEWS_SITE_URL }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: actions/cache/restore@v4
+        with:
+          path: .cache/published
+          key: published-v2-read-${{ github.run_id }}-${{ inputs.scope }}-${{ github.run_attempt }}
+          restore-keys: published-v2-
+      - uses: actions/cache/restore@v4
+        if: inputs.scope == 'news-edit' || inputs.scope == 'outings'
+        with:
+          path: .cache/news-ai
+          key: news-ai-v1-${{ github.run_id }}-${{ inputs.scope }}-${{ github.run_attempt }}
+          restore-keys: news-ai-v1-
+      - name: Collect selected data
+        id: collect
+        env:
+          SCOPE: ${{ inputs.scope }}
+          MODE: ${{ inputs.mode }}
+          FORCE_OUTINGS: ${{ inputs.force_outings && '--force-outings' || '' }}
+          OPENAI_API_KEY: ${{ (inputs.scope == 'news-edit' || inputs.scope == 'outings') && secrets.OPENAI_API_KEY || '' }}
+        run: python scripts/section_publication.py collect "$SCOPE" --mode "$MODE" $FORCE_OUTINGS
+      - name: Retain editorial cache and usage
+        if: always() && (inputs.scope == 'news-edit' || inputs.scope == 'outings') && steps.collect.outcome != 'skipped'
+        uses: actions/cache/save@v4
+        with:
+          path: .cache/news-ai
+          key: news-ai-v1-${{ github.run_id }}-${{ inputs.scope }}-${{ github.run_attempt }}
+      - uses: actions/upload-artifact@v4
+        if: steps.collect.outputs.ready == 'true'
+        with:
+          name: changes-${{ inputs.scope }}
+          path: .cache/section/changes.json
+          include-hidden-files: true
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 1
+  publish:
+    needs: collect
+    if: needs.collect.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment: github-pages
+    concurrency:
+      group: news-pages-publication
+      queue: max
+    env:
+      SCOPE: ${{ inputs.scope }}
+      NEWS_SITE_URL: ${{ secrets.NEWS_SITE_URL }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: actions/cache/restore@v4
+        with:
+          path: .cache/published
+          key: published-v2-${{ github.run_id }}-${{ inputs.scope }}-${{ github.run_attempt }}
+          restore-keys: published-v2-
+      - name: Check whether this site revision has passed the browser suite
+        id: revision
+        run: |
+          rev=$(git rev-parse HEAD)
+          echo "SITE_COMMIT=$rev" >> "$GITHUB_ENV"
+          if [[ "$rev" != "$(cat .cache/published/site-revision 2>/dev/null)" ]]; then echo "test=true" >> "$GITHUB_OUTPUT"; fi
+      - name: Validate the new revision
+        if: steps.revision.outputs.test == 'true'
+        env:
+          NEWS_SITE_URL: https://news.example.com
+        run: |
+          env -u SITE_COMMIT python -m unittest discover -s tests
+          for file in news/assets/*.js news/sw.js; do node --check "$file"; done
+          node --test tests/*-core.cjs tests/tonight-journal.cjs tests/sw-compat.cjs
+      - uses: actions/download-artifact@v4
+        with:
+          name: changes-${{ inputs.scope }}
+          path: .cache/section
+      - name: Merge with the newest validated publication
+        run: python scripts/section_publication.py publish "$SCOPE"
+      - name: Sync reading guide and build the site
+        env:
+          NEWS_REFRESH_ENDPOINT: ${{ vars.NEWS_REFRESH_ENDPOINT }}
+        run: |
+          if [[ -s .cache/published/book.json ]]; then cp .cache/published/book.json news/guide/book.json; fi
+          python scripts/sync_life_guide.py
+          python scripts/build_news.py
+      - uses: actions/setup-node@v6
+        if: steps.revision.outputs.test == 'true'
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: tests/browser/package-lock.json
+      - name: Install browser checks
+        if: steps.revision.outputs.test == 'true'
+        run: |
+          # The Azure mirror can stall for minutes on browser font packages.
+          # Keep the complete dependency installation, using Ubuntu's main mirror.
+          sudo python3 - <<'PY'
+          from pathlib import Path
+          files = [Path('/etc/apt/sources.list'), Path('/etc/apt/apt-mirrors.txt'), *Path('/etc/apt/sources.list.d').glob('*.sources'), *Path('/etc/apt/sources.list.d').glob('*.list')]
+          for path in files:
+              if path.is_file():
+                  original = path.read_text()
+                  updated = original.replace('http://azure.archive.ubuntu.com/ubuntu', 'https://archive.ubuntu.com/ubuntu').replace('https://azure.archive.ubuntu.com/ubuntu', 'https://archive.ubuntu.com/ubuntu')
+                  if updated != original:
+                      path.write_text(updated)
+          Path('/etc/apt/apt.conf.d/99news-network').write_text('Acquire::http::Timeout "30";\nAcquire::https::Timeout "30";\nAcquire::Retries "2";\n')
+          PY
+          npm ci --prefix tests/browser
+          tests/browser/node_modules/.bin/playwright install --with-deps chromium
+      - name: Check mobile reading and offline recovery before publishing
+        if: steps.revision.outputs.test == 'true'
+        timeout-minutes: 18
+        env:
+          PLAYWRIGHT_MODULE: ${{ github.workspace }}/tests/browser/node_modules/playwright
+        run: node tests/check-mobile.cjs
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+          name: site-${{ inputs.scope }}-${{ github.run_attempt }}
+          retention-days: 1
+      - name: Deploy to Pages
+        uses: actions/deploy-pages@v4
+        with:
+          artifact_name: site-${{ inputs.scope }}-${{ github.run_attempt }}
+      - name: Back up the deployed snapshots
+        run: |
+          mkdir -p .cache/published
+          cp _site/data/news.json _site/data/home-candidates.json news/guide/book.json .cache/published/
+          echo "$SITE_COMMIT" > .cache/published/site-revision
+      - uses: actions/cache/save@v4
+        with:
+          path: .cache/published
+          key: published-v2-${{ github.run_id }}-${{ inputs.scope }}-${{ github.run_attempt }}

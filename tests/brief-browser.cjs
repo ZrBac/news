@@ -1,3 +1,4 @@
+const openNewsFilters = require("./open-news-filters.cjs");
 const { chromium, devices } = require(
   process.env.PLAYWRIGHT_MODULE || "playwright",
 );
@@ -26,7 +27,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
       title: "测试：今日模型发布",
       publishedAt: new Date().toISOString(),
     });
-    await page.route("**/data/latest.json*", (route) =>
+    await page.route("**/data/reader.json*", (route) =>
       route.fulfill({ json: packet }),
     );
     await page.goto(base);
@@ -149,6 +150,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     );
     const readsAfterSearch = archives.length;
     await page.locator('[data-view="brief"]').click();
+    await openNewsFilters(page);
     if (await page.locator("#date-panel").isHidden())
       await page.locator("#date-trigger").click();
     await page.fill("#date-filter", data.briefDays[1]);

@@ -545,3 +545,5 @@ body.playing #storage-notice {
   color: var(--accent);
   font-size: 13px;
 }
+
+.game-card .last-game-label { color: var(--accent); font-weight: 600; }

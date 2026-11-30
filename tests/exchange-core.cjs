@@ -88,7 +88,12 @@ test("ties highlight, higher current quote does not, comparison uses six decimal
 });
 test("weekend retains dated quote but stale data and collection failure suspend alert", () => {
   const data = fixture();
-  assert.equal(analyze(data, "2026-10-11").low, true);
+  data.asOfDate = "2026-10-11";
+  const weekend = analyze(data, data.asOfDate);
+  assert.equal(weekend.periodEnd, "2026-10-09");
+  assert.equal(weekend.periodStart, weekend.windowStart);
+  assert.equal(weekend.points.length, weekend.samples);
+  assert.equal(weekend.low, true);
   assert.equal(analyze(data, "2026-10-14").low, false);
   assert.equal(analyze({ ...data, status: "unavailable" }, TODAY).low, false);
 });

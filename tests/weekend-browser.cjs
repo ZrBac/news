@@ -1,3 +1,4 @@
+const openNewsFilters = require("./open-news-filters.cjs");
 const { chromium, devices } = require(
   process.env.PLAYWRIGHT_MODULE || "playwright",
 );
@@ -161,7 +162,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     ];
     // Keep the fixture's coverage metadata aligned with its frozen clock.
     latest.briefDays = ["2026-10-23"];
-    await page.route("**/data/latest.json*", (route) =>
+    await page.route("**/data/reader.json*", (route) =>
       route.fulfill({ json: latest }),
     );
     await page.goto(base + "/#local");
@@ -298,7 +299,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     await page.locator(".outing-update-info > summary").click();
     assert.match(
       await page.locator("#weekend-tools").innerText(),
-      /每天9—21点每两小时检查来源.*每天9点、16点.*最近专题检索/s,
+      /每天9点、16点.*检查活动和地点来源.*最近专题检索/s,
     );
     assert.match(
       await page.locator('[data-article-id="weekend-market"]').innerText(),
@@ -395,6 +396,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
         .innerText(),
       /2026-10-24/,
     );
+    await openNewsFilters(page);
     await page.locator(".reading-options summary").click();
     const pending = page.waitForEvent("download");
     await page.locator("#export-bookmarks").click();
@@ -412,6 +414,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     await page.evaluate(() => localStorage.removeItem("zrbac-news-saved-v1"));
     await page.reload();
     await page.evaluate(() => window.newsInitialLoad);
+    await openNewsFilters(page);
     await page.locator(".reading-options summary").click();
     await page.locator("#bookmarks-file").setInputFiles({
       name: "weekend.json",

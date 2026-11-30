@@ -60,5 +60,22 @@
     return community.targets.find((t) => candidate.areas[0] >= t.areas[0] &&
       candidate.areas[1] <= t.areas[1] && t.rooms.includes(rooms)) || null;
   }
-  return { candidateFits, watchCommunity, watchTarget };
+  function recentChange(candidate, asOf = Date.now()) {
+    if (candidate.missing || candidate.stale) return null;
+    const recent = value => {
+      const time = Date.parse(value);
+      return Number.isFinite(time) && time <= asOf && asOf - time < 7 * 86400000;
+    };
+    const event = (candidate.history || []).filter(e => recent(e.at))
+      .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0];
+    if (event) {
+      const amount = event.changes?.total;
+      if (candidate.priceBasis === "listing" && Number.isFinite(amount?.from) && Number.isFinite(amount?.to) &&
+          amount.to > 0 && amount.to < amount.from && candidate.total === amount.to)
+        return {at: event.at, label: "挂牌降 " + Number((amount.from - amount.to).toFixed(2)) + " 万", rank: 0};
+      return {at: event.at, label: "来源信息有变化", rank: 1};
+    }
+    return recent(candidate.firstSeen) ? {at: candidate.firstSeen, label: "新收录", rank: 2} : null;
+  }
+  return { candidateFits, watchCommunity, watchTarget, recentChange };
 });

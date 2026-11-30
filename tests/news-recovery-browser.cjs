@@ -22,7 +22,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     page.on("pageerror", (error) => errors.push(error.message));
     let mode = "slow",
       requests = [];
-    await page.route("**/data/latest.json*", async (route) => {
+    await page.route("**/data/reader.json*", async (route) => {
       requests.push(route.request().url());
       if (mode === "slow")
         await new Promise((resolve) => setTimeout(resolve, 16500));

@@ -105,7 +105,39 @@
       <details ${open ? "open" : ""}><summary>正文、来源与适用条件</summary><div class="entry-body" ${typeof entry.body === "string" ? 'data-loaded="true"' : ""}>${typeof entry.body === "string" ? markdown(entry.body, entry.url) : "<p>展开后加载本章正文。</p>"}</div><a class="entry-original" href="${escape(entry.url)}" target="_blank" rel="noopener noreferrer">查看原项目本章</a></details>
     </article>`;
   }
+  const positionKey = "news-guide-position-v1";
+  function rememberEntry(card) {
+    const entry = card && book?.entries.find(e => e.id === card.dataset.entry);
+    if (!entry) return;
+    try { localStorage.setItem(positionKey, JSON.stringify({id:entry.id, title:entry.title})); }
+    catch (_) { return; }
+    showPosition();
+  }
+  function showPosition() {
+    const link = $("#guide-continue");
+    let last;
+    try { last = JSON.parse(localStorage.getItem(positionKey)); } catch (_) {}
+    const entry = last && book?.entries.find(e => e.id === last.id && e.title === last.title);
+    link.hidden = !entry || mode === "saved" || location.hash === "#entry/" + entry.id;
+    if (entry) {
+      link.href = "#entry/" + entry.id;
+      link.textContent = "继续阅读 · " + entry.title;
+    }
+  }
+  document.addEventListener("click", event => {
+    const control = event.target.closest(".guide-entry summary, .guide-entry h2 a");
+    if (control) rememberEntry(control.closest(".guide-entry"));
+  });
+  window.addEventListener("pagehide", () => {
+    if (mode !== "read" || window.scrollY < 100) return;
+    const card = [...document.querySelectorAll(".guide-entry")].find(el => {
+      const rect = el.getBoundingClientRect();
+      return rect.top < innerHeight / 2 && rect.bottom > innerHeight / 3;
+    });
+    rememberEntry(card);
+  });
   function counts() {
+    showPosition();
     $("#guide-saved-count").textContent = saved.size;
   }
   function render() {
@@ -155,6 +187,7 @@
     const entry = book.entries.find((e) => e.id === id);
     if (entry) {
       $("#guide-results").innerHTML = entryCard(entry, true);
+      rememberEntry($("#guide-results .guide-entry"));
       $("#guide-result-count").textContent =
         `第 ${entry.chapter} 章第 ${entry.number} 条 · 已展开完整正文`;
       $("#chapter-intro").hidden = true;

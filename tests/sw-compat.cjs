@@ -14,6 +14,7 @@ const source = fs
       "/assets/news/compat.test.js",
     ]),
   )
+  .replace("__SECTION_ASSETS__", "{}")
   .replace(
     "__NEWS_SHELL__",
     JSON.stringify(["/", "/assets/news/compat.test.js"]),

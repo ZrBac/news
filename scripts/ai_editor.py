@@ -290,9 +290,9 @@ def edit_news(client, data, state, now):
     state['newsBatchIssues'] = []
     for offset in range(0, len(selected), 12):
         batch = selected[offset:offset + 12]
-        notice_events = {news.holiday_event(a) for a in batch} - {''}
+        known_events = {news.brief_event(a) for a in batch} - {''}
         def similarity(article):
-            if news.holiday_event(article) in notice_events:
+            if news.brief_event(article) in known_events:
                 return 1
             words = tokens[article['id']]
             return max((len(words & tokens[a['id']]) / max(1, len(words | tokens[a['id']]))
@@ -307,7 +307,7 @@ def edit_news(client, data, state, now):
         try:
             result, _ = client.ask('news_groups',
                 '把同一具体事件的重复报道分组。主体、日期、比赛场次、版本或实际进展不同必须分开；'
-                '新进展保留独立组，不把整类新闻合并。仅输出包含newIds中报道的组；旧报道只作合并参考。'
+                '同次事件的现场报道、全记录和事后回放归入同组；确有新进展时保留独立组。仅输出包含newIds中报道的组；旧报道只作合并参考。'
                 '每条新报道均应处理，没有重复时单独成组。'
                 '每组写一两句20—80字事实要点，信息少时只概述标题，不评价、不猜测影响。'
                 '直接写事实，避免“报道关注”“标题称”“文章介绍”“值得关注”等引导话。'
@@ -870,13 +870,11 @@ def complete_trip(data, places, research, trip, now, profile=None):
                 fingerprint([str(start), c['id']])))
             day = min(candidate['availableDays'], key=lambda d: (
                 sum(p['day'] == d for p in picks), forecast_for(weather, candidate['region'], d)['rainProbability'], d))
-            forecast = forecast_for(weather, candidate['region'], day)
-            weekday = '周六' if day == str(start) else '周日'
-            if candidate.get('setting') == 'indoor':
-                reason = f'{weekday}降水概率{forecast["rainProbability"]:g}%，可选室内安排。'
+            if candidate.get('discovery'):
+                reason = activity_text_for_day(candidate, day) or '该场活动的日期涵盖本周末，场次见原文。'
             else:
-                reason = f'{weekday}降水概率{forecast["rainProbability"]:g}%、预报风速{forecast["windKmh"]:g}km/h，可考虑户外安排。'
-            reason += '常设地点参考，出发前确认营业与预约。' if candidate.get('placeId') else '活动日期涵盖当天，具体安排以来源公告为准。'
+                reason = next((item['title'] for item in candidate.get('news', []) if item.get('title')),
+                              candidate.get('details') or '常设地点，开放与预约请查来源。')
             append(candidate, day, reason, 'rules')
         return picks
     return {**trip, 'suggestionOutsideWeekend': not applies,
@@ -916,13 +914,17 @@ def recommend(client, data, places, research, weather, now):
     return trip
 
 
-def apply_results(data, editorial, records, now):
+def apply_news_records(data, records):
     for field in ('articles', 'modelReleases', 'housingArticles'):
         for article in data.get(field, []):
             article.pop('editorial', None)
             record = records.get(article['id'])
             if record and record.get('hash') == article_hash(article):
                 article['editorial'] = {k: record[k] for k in ('eventId', 'summary', 'updatedAt', 'priority', 'isBackground') if k in record}
+
+
+def apply_results(data, editorial, records, now):
+    apply_news_records(data, records)
     research = editorial.get('research', {})
     discoveries = research.get('items', [])
     # Separate retention keeps source-quality statistics based on original feeds.
@@ -958,28 +960,10 @@ def apply_results(data, editorial, records, now):
     data['editorial'] = editorial
 
 
-def run(data, previous, state, client, places, now, force=False, force_outings=False, skip_news=False):
+def run(data, previous, state, client, places, now, force=False, force_outings=False, skip_news=False, only_news=False):
     editorial = copy.deepcopy(previous.get('editorial', {}))
     editorial.update(schema=1, checkedAt=news.iso(now))
     problems = []
-    suggestion_stamp = state.get('outingProfile', {}).get('settings', {}).get('weekendNoteUpdatedAt')
-    last_trip = state.get('trip') or editorial.get('trip') or {}
-    refresh_outings = force or force_outings or bool(suggestion_stamp and suggestion_stamp != last_trip.get('suggestionAppliedAt'))
-    catalog = state.get('placeCatalog') or editorial.get('placeCatalog') or json.loads((ROOT / 'news/place-seeds.json').read_text())
-    try:
-        catalog = outing_catalog.update(client, catalog, places, now, get=get_source, trusted=trusted_url, citations=cited_urls, force=refresh_outings)
-    except Exception as error:
-        problems.append('places:' + safe_error(error))
-    editorial['placeCatalog'] = state['placeCatalog'] = catalog
-    places = outing_catalog.merged(places, catalog)
-    home = copy.deepcopy(state.get('tonightHome') or editorial.get('tonightHome') or {})
-    try:
-        home = tonight_plans.update_home(client, home, now, force)
-    except Exception as error:
-        problems.append('tonight:' + safe_error(error))
-        home.update(status='unavailable', attemptedAt=news.iso(now))
-    editorial['tonightHome'] = state['tonightHome'] = home
-    save(client.path, state)
     records = state.get('newsRecords', {})
     news_details.restore(previous, state)
     if not skip_news:
@@ -1000,6 +984,30 @@ def run(data, previous, state, client, places, now, force=False, force_outings=F
         except Exception as error:
             problems.append('news_details:' + safe_error(error))
             editorial['newsDetails'] = {**editorial.get('newsDetails', {}), 'status': 'unavailable'}
+    save(client.path, state)
+    if only_news:
+        apply_news_records(data, records)
+        news_details.apply(data, state.get('newsDetails', {}))
+        editorial['usage'] = copy.deepcopy(state['usage'])
+        data['editorial'] = editorial
+        return editorial
+    suggestion_stamp = state.get('outingProfile', {}).get('settings', {}).get('weekendNoteUpdatedAt')
+    last_trip = state.get('trip') or editorial.get('trip') or {}
+    refresh_outings = force or force_outings or bool(suggestion_stamp and suggestion_stamp != last_trip.get('suggestionAppliedAt'))
+    catalog = state.get('placeCatalog') or editorial.get('placeCatalog') or json.loads((ROOT / 'news/place-seeds.json').read_text())
+    try:
+        catalog = outing_catalog.update(client, catalog, places, now, get=get_source, trusted=trusted_url, citations=cited_urls, force=refresh_outings)
+    except Exception as error:
+        problems.append('places:' + safe_error(error))
+    editorial['placeCatalog'] = state['placeCatalog'] = catalog
+    places = outing_catalog.merged(places, catalog)
+    home = copy.deepcopy(state.get('tonightHome') or editorial.get('tonightHome') or {})
+    try:
+        home = tonight_plans.update_home(client, home, now, force)
+    except Exception as error:
+        problems.append('tonight:' + safe_error(error))
+        home.update(status='unavailable', attemptedAt=news.iso(now))
+    editorial['tonightHome'] = state['tonightHome'] = home
     save(client.path, state)
     research = copy.deepcopy(state.get('research') or editorial.get('research') or {})
     attempted = news.parse_date(research.get('attemptedAt'))
@@ -1076,6 +1084,7 @@ def main():
     parser.add_argument('--force', action='store_true')
     parser.add_argument('--force-outings', action='store_true')
     parser.add_argument('--skip-news', action='store_true')
+    parser.add_argument('--only-news', action='store_true')
     args = parser.parse_args()
     data = json.loads(args.input.read_text())
     config = json.loads((ROOT / 'news/editorial.json').read_text())
@@ -1127,10 +1136,11 @@ def main():
                 {**article['editorial'], 'hash': article_hash(article)})
     now = datetime.now(news.UTC)
     try:
-        state['outingProfile'] = outing_profile.load()
+        if not args.only_news:
+            state['outingProfile'] = outing_profile.load()
         client = Client(key, config, state, args.state, now)
         places = json.loads((ROOT / 'news/places.json').read_text())['places']
-        run(data, previous, state, client, places, now, args.force, args.force_outings, args.skip_news)
+        run(data, previous, state, client, places, now, args.force, args.force_outings, args.skip_news, args.only_news)
         save(args.input, data)
     except Exception as error:
         print('AI editing skipped: ' + safe_error(error))

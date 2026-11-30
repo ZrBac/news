@@ -72,7 +72,7 @@ const legacy = require("./legacy-safari.cjs");
       });
       if (process.env.NEWS_LEGACY_SAFARI) await context.addInitScript(legacy);
       let reads = 0;
-      await context.route("**/data/latest.json*", (route) =>
+      await context.route("**/data/reader.json*", (route) =>
         route.fulfill({ json: fixture }),
       );
       await context.route("**" + qualityPath, (route) => {
@@ -179,7 +179,7 @@ const legacy = require("./legacy-safari.cjs");
     const context = await browser.newContext();
     const page = await context.newPage();
     let invalid = true;
-    await context.route("**/data/latest.json*", (route) =>
+    await context.route("**/data/reader.json*", (route) =>
       route.fulfill({ json: fixture }),
     );
     await context.route("**" + qualityPath, (route) =>

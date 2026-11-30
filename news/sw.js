@@ -3,6 +3,7 @@ const CACHE = "news-shell-__BUILD_ID__";
 const APP_VERSION = "news-app-__APP_BUILD_ID__";
 const SHELL = __SHELL_FILES__;
 const NEWS_SHELL = __NEWS_SHELL__;
+const SECTION_ASSETS = __SECTION_ASSETS__;
 const GAMES_SHELL = __GAMES_SHELL__;
 const GUIDE_SHELL = __GUIDE_SHELL__;
 const HOMES_SHELL = __HOMES_SHELL__;
@@ -206,10 +207,17 @@ self.addEventListener("install", (event) => {
       // news readers download only the news shell.
       const assets = new Set(NEWS_SHELL),
         pages = new Set(["/"]);
+      const usedSections = new Set();
       for (const name of (await caches.keys()).filter(
         (name) => name.startsWith("news-shell-") && name !== CACHE,
       )) {
         const previous = await caches.open(name);
+        for (const [section, files] of Object.entries(SECTION_ASSETS)) {
+          if (await previous.match("/__section__/" + section)) {
+            usedSections.add(section);
+            files.forEach(path => assets.add(path));
+          }
+        }
         for (const [page, group] of [
           ["/games/", GAMES_SHELL],
           ["/guide/", GUIDE_SHELL],
@@ -232,6 +240,8 @@ self.addEventListener("install", (event) => {
         await caches.delete(CACHE);
         throw error;
       }
+      for (const section of usedSections)
+        await cache.put("/__section__/" + section, new Response("1"));
       // Reuse immutable chapters when only the page layout has changed.
       for (const name of (await caches.keys()).filter(
         (name) => name.startsWith("news-shell-") && name !== CACHE,
@@ -319,6 +329,17 @@ self.addEventListener("message", (event) => {
         await pruneShells();
       })().catch(() => {}),
     );
+    return;
+  }
+  if (event.data?.type === "CACHE_SECTION" && Object.prototype.hasOwnProperty.call(SECTION_ASSETS, event.data.section)) {
+    event.waitUntil((async () => {
+      const cache = await caches.open(CACHE);
+      const files = SECTION_ASSETS[event.data.section];
+      const marker = "/__section__/" + event.data.section;
+      if (await cache.match(marker)) return;
+      const result = await stageMissing(cache, files, null, true);
+      if (!result.failed) await cache.put(marker, new Response("1"));
+    })());
     return;
   }
   if (event.data?.type === "GET_VERSION" && event.ports[0]) {
@@ -451,7 +472,7 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       (async () =>
         (await savedResource(url.pathname)) ||
-        (GUIDE_FILES.includes(url.pathname)
+        (GUIDE_FILES.includes(url.pathname) || SHELL.includes(url.pathname)
           ? (async () => {
               const response = await download(url.pathname);
               await (

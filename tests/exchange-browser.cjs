@@ -103,6 +103,12 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     const prices = await page.locator(".fx-value").innerText();
     await page.evaluate(() => navigator.serviceWorker.ready);
     await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+    await page.locator('[data-filter="housing"]').click();
+    await page.locator("#housing-market-panel > summary").click();
+    await page.locator(".price-card").first().waitFor();
+    await page.evaluate(() => window.homeCandidatesReady);
+    await page.locator('[data-filter="exchange"]').click();
+    await page.locator(".fx-value").waitFor();
     await context.setOffline(true);
     await page.reload();
     await page.locator(".fx-value").waitFor();
@@ -118,6 +124,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
       await page.locator("#fx-day").fill("0");
     }
     await page.locator('[data-filter="housing"]').click();
+    await page.locator("#housing-market-panel > summary").click();
     await page.locator(".price-card").first().waitFor();
     assert.equal(await page.locator("#exchange-rates").isVisible(), false);
     await page.locator('[data-filter="all"]').click();
@@ -173,7 +180,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
               .toISOString()
               .slice(0, 10)),
         );
-      await ctx.route("**/data/latest.json*", (r) => r.fulfill({ json: data }));
+      await ctx.route("**/data/reader.json*", (r) => r.fulfill({ json: data }));
       const tab = await ctx.newPage();
       await tab.goto(base + "/#exchange");
       await tab.locator(".fx-summary").waitFor();

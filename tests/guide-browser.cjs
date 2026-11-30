@@ -99,6 +99,9 @@ const book = require("../news/guide/book.json");
       assert(await page.locator('a.guide-link[href="/guide/"]').isVisible());
       await page.locator('a.guide-link[href="/guide/"]').click();
       await page.locator(".guide-entry").first().waitFor();
+      await page.locator("#guide-continue").click();
+      await page.waitForFunction(() => location.hash.startsWith("#entry/") && !!document.querySelector(".entry-body"));
+      assert.equal(await page.locator(".guide-entry").count(), 1);
       assert.deepEqual(errors, []);
       await context.close();
       console.log(

@@ -65,16 +65,26 @@
   const draft = previous ? previous.draft : read("sessionStorage", "news-outing-now-draft-v1");
   if (valid(answer)) saved = answer;
   if (validAttempt(previous?.attempt)) attempt = previous.attempt;
-  if (new Date(Date.now() + 8 * 3600000).getUTCHours() >= 21) $("#outing-now-minutes").value = "30";
+  let manualConditions = Boolean(validDraft(draft) && previous?.manualConditions !== false || saved || attempt);
+  function useTonightConditions() {
+    if (manualConditions || active) return;
+    const prefs = location.hash === "#tonight" ? window.NewsTonight?.conditions() : null;
+    const late = prefs ? prefs.arrival === 21 : new Date(Date.now() + 8 * 3600000).getUTCHours() >= 21;
+    $("#outing-now-minutes").value = late || prefs?.energy === "easy" ? "30" : "60";
+    $("#outing-now-setting").value = prefs && late ? "home" : "auto";
+  }
   if (validDraft(draft)) {
     $("#outing-now-minutes").value = draft.minutes;
     $("#outing-now-setting").value = draft.setting;
     $("#outing-now-note").value = draft.note;
   }
+  useTonightConditions();
+  window.addEventListener('tonight-conditions-change', useTonightConditions);
+  window.addEventListener('hashchange', useTonightConditions);
   panel.open = previous ? previous.open === true : !!(saved || validDraft(draft));
   function persist() {
     writtenAt = Math.max(Date.now(), writtenAt + 1);
-    const snapshot = JSON.stringify({schema:2, updatedAt:writtenAt, result:saved, attempt, open:panel.open,
+    const snapshot = JSON.stringify({schema:2, updatedAt:writtenAt, manualConditions, result:saved, attempt, open:panel.open,
       draft:{minutes:$("#outing-now-minutes").value, setting:$("#outing-now-setting").value, note:$("#outing-now-note").value}});
     try { localStorage.setItem(key, snapshot); durable = true; } catch (_) { durable = false; }
     // A fallback still allows same-tab recovery when durable storage is unavailable.
@@ -107,7 +117,7 @@
       outcome && outcome !== "ok" ? "重新获取" : conditionsChanged() ? "按新条件获取" : saved ? "换几个建议" : "给我建议";
   }
   if (previous || saved || validDraft(draft)) persist();
-  const saveDraft = () => { persist(); showState(); };
+  const saveDraft = () => { manualConditions = true; persist(); showState(); };
   form.addEventListener("input", saveDraft);
   form.addEventListener("change", saveDraft);
   draw();

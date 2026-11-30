@@ -73,6 +73,7 @@
         >
       </nav>
       <section id="reader" aria-label="阅读指南">
+        <a id="guide-continue" class="text-button" hidden></a>
         <details class="guide-directory">
           <summary>按章节阅读</summary>
           <nav aria-label="指南章节">__GUIDE_DIRECTORY__</nav>
@@ -93,6 +94,10 @@
               <option value="">全部章节</option>
             </select></label
           >
+        </div>
+        <details class="reading-options">
+          <summary>阅读设置与筛选</summary>
+          <div class="reading-controls">
           <label
             >证据<select id="guide-grade">
               <option value="">全部等级</option>
@@ -101,10 +106,7 @@
               <option value="C">C · 经验或通用做法</option>
             </select></label
           >
-        </div>
-        <details class="reading-options">
-          <summary>阅读设置与收藏备份</summary>
-          <div class="reading-controls">
+
             <label
               >字号
               <select id="reading-size">

@@ -24,7 +24,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
       page.on("pageerror", e=>errors.push(e.message));
       await page.clock.install({ time: new Date(now) });
       const fixture={...original,updatedAt:now,newsCheckedAt:checked};
-      await page.route("**/data/latest.json*", r=>r.fulfill({json:fixture}));
+      await page.route("**/data/reader.json*", r=>r.fulfill({json:fixture}));
       await page.route("https://*.workers.dev/**", r=>r.fulfill({json:{schema:1,records:[],settings:{}}}));
       await page.goto(base+"/#general", {waitUntil:"domcontentloaded"});
       await page.waitForFunction(()=>document.querySelector("#update-status").textContent.includes("最近检查"));

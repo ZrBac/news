@@ -1103,6 +1103,9 @@
     const preparing = housingAssets || ((!housing || marketOpen) && window.NewsSections.prepare(view, data, requestJSON));
     $("#housing-market-panel").hidden = $("#housing-listings").hidden = !housing || !!housingAssets;
     const progress = $("#section-progress");
+    if (marketOpen && !housingAssets) {
+      if (progress.parentNode !== $("#housing-market-panel")) $("#housing-prices").before(progress);
+    } else if (progress.parentNode === $("#housing-market-panel")) $("#outing-nav").after(progress);
     const staleSection = (!housing || marketOpen) && window.NewsSections.isStale(view, data);
     progress.hidden = !preparing && !staleSection;
     if (staleSection) progress.textContent = "当前离线，显示上次打开此栏目的资料。";
@@ -1115,7 +1118,7 @@
     $("#news-content").classList.toggle("exchange-view", view === "exchange");
     $("#articles").hidden = !!preparing;
     if (preparing) {
-      progress.textContent = "正在加载栏目…";
+      progress.textContent = marketOpen && !housingAssets ? "正在读取成交与楼盘动态…" : "正在加载栏目…";
       $("#load-more").hidden = $("#list-end").hidden = true;
       $("#housing-prices").hidden = $("#exchange-rates").hidden = true;
       $("#outing-now").hidden = $("#outing-adjust").hidden = $("#outing-library").hidden = true;

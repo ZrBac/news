@@ -85,6 +85,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     assert(await page.locator('#candidate-community').isVisible(), '房源筛选是默认入口');
     assert.equal(await page.locator('#housing-market-panel').getAttribute('open'), null);
     await page.locator('#housing-market-panel > summary').click();
+    await page.locator('.housing-news .article').first().waitFor();
     assert.equal(await page.locator(".housing-news .article").count(), 6);
 
     assert.equal(
@@ -175,7 +176,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     assert.equal(await page.locator("#housing-prices").isVisible(), false);
     await page.locator('[data-filter="housing"]').click();
     await page.locator("#housing-market-panel > summary").click();
-    assert(await page.locator(".price-card").first().isVisible());
+    await page.locator(".price-card").first().waitFor();
     assert.deepEqual(errors, []);
     const staleContext = await browser.newContext({ ...devices["iPhone 13"] });
     const stalePage = await staleContext.newPage();

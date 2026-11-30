@@ -2,6 +2,7 @@
 (() => {
   "use strict";
   const assets = new Map();
+  const preloadHints = new Map();
   const packets = new Map();
   const active = new WeakMap();
   const stale = new WeakMap();
@@ -24,10 +25,22 @@
     return assets.get(url);
   }
   async function scripts(view) {
-    // Await dependencies individually, so a partial failure can be retried
-    // without running its dependents against missing globals.
-    for (const meta of document.querySelectorAll('meta[data-section-asset="' + view + '"]'))
-      await asset(meta.content);
+    const urls = [...document.querySelectorAll('meta[data-section-asset="' + view + '"]')].map(meta => meta.content);
+    // Fetch the selected section together on high-latency connections. Execute
+    // scripts in dependency order so a partial failure remains retryable.
+    for (const url of urls.slice(1)) {
+      if (assets.has(url) || preloadHints.has(url)) continue;
+      const hint = document.createElement("link");
+      hint.rel = "preload";
+      hint.as = url.endsWith(".css") ? "style" : "script";
+      hint.href = url;
+      preloadHints.set(url, hint);
+      document.head.append(hint);
+    }
+    for (const url of urls) {
+      try { await asset(url); }
+      finally { preloadHints.get(url)?.remove(); preloadHints.delete(url); }
+    }
     if (navigator.serviceWorker) navigator.serviceWorker.ready.then(reg =>
       reg.active?.postMessage({type:"CACHE_SECTION", section:view})).catch(() => {});
   }

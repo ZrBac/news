@@ -59,6 +59,22 @@ const base = process.env.NEWS_BASE_URL;
     await page.locator("#exchange-rates").waitFor();
     assert.match(await page.locator("#section-progress").innerText(), /上次打开/);
     assert.deepEqual(errors, []);
+    // One slow dependency must neither serialize the remaining downloads nor
+    // expose the listing filters before their event handlers are installed.
+    const cold = await browser.newContext({serviceWorkers:"block"});
+    const slow = await cold.newPage();
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    await slow.route(/\/housing-form\.[a-f0-9]{12}\.js$/, async route => { await gate; await route.continue(); });
+    const upcoming = slow.waitForRequest(/\/home-finder\.[a-f0-9]{12}\.js$/, {timeout:10000});
+    try {
+      await slow.goto(base + "/#housing", {waitUntil:"domcontentloaded"});
+      await upcoming;
+      assert(!await slow.locator("#housing-market-panel > summary").isVisible());
+    } finally { release(); }
+    await slow.locator("#candidate-community").waitFor();
+    assert(await slow.locator("#candidate-community").evaluate(() => !!window.homeCandidatesReady));
+    await cold.close();
     console.log("Section loading passed: news-only first visit, deep links, folded market, offline sections and older saved rates.");
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

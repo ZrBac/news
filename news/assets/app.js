@@ -1083,7 +1083,6 @@
       ? state.outingMode === "tonight" ? "今晚做点什么" : "周末去处"
       : titles[state.view] || titles.all) + " · 资讯";
     const outings = state.view === "local";
-    $("#housing-market-panel").hidden = $("#housing-listings").hidden = state.view !== "housing";
     $(".filter-tabs").hidden = outings;
     $(".sidebar").hidden = outings;
     $(".main-layout").classList.toggle("outings-view", outings);
@@ -1099,6 +1098,7 @@
     });
     const data = state.data, view = state.view;
     const preparing = window.NewsSections.prepare(view, data, requestJSON);
+    $("#housing-market-panel").hidden = $("#housing-listings").hidden = view !== "housing" || !data || !!preparing;
     const progress = $("#section-progress");
     const staleSection = window.NewsSections.isStale(view, data);
     progress.hidden = !preparing && !staleSection;

@@ -1,7 +1,8 @@
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
 const assert = require("node:assert/strict");
 const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8769";
-const book = require("../news/guide/book.json");
+const path = require("node:path");
+const book = require(path.resolve(process.env.NEWS_TEST_SITE || "_site", "guide/book.json"));
 
 (async () => {
   const browser = await chromium.launch({ args: ["--no-sandbox"] });
@@ -90,7 +91,7 @@ const book = require("../news/guide/book.json");
       assert.equal(await page.locator(".guide-entry").count(), 1);
       await page.locator('[data-mode="read"]').click();
       await page.locator('[data-mode="read"][aria-current="page"]').waitFor();
-      await page.locator("#guide-chapter").selectOption("34");
+      await page.locator("#guide-chapter").selectOption(String(book.chapters[book.chapters.length - 1].id));
       await page.locator(".guide-entry details summary").first().click();
       await page.waitForFunction(() =>
         document.querySelector(".entry-body").textContent.includes("备注："),

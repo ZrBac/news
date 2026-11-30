@@ -1,14 +1,33 @@
 import importlib.util
+import json
+import sys
+import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'scripts'))
 spec = importlib.util.spec_from_file_location('guide_sync', ROOT / 'scripts/sync_life_guide.py')
 guide = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(guide)
 
 
 class GuideTests(unittest.TestCase):
+    def test_outage_preserves_newest_complete_publication(self):
+        book = json.loads((ROOT / 'news/guide/book.json').read_bytes())
+        newer = dict(book, updatedAt='2026-11-30T01:00:00Z', revision='b' * 40)
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / 'book.json'
+            target.write_text(json.dumps(dict(book, updatedAt='2026-11-01T00:00:00Z')))
+            with patch.object(guide, 'download', return_value=json.dumps(newer).encode()):
+                self.assertTrue(guide.restore_published(target))
+                self.assertFalse(guide.restore_published(target))
+            with patch.object(guide, 'download', return_value=json.dumps(dict(newer, entries=[])).encode()):
+                with self.assertRaises(ValueError):
+                    guide.restore_published(target)
+            self.assertEqual(json.loads(target.read_bytes()), newer)
+
     def test_parser_preserves_multiline_notes_and_discovers_new_chapters(self):
         files = {'README.md': '\n'.join(f'| 第 {n} 个问题 | [{n}. 章节](book/{n:02}-章节.md) |' for n in range(1, 11))}
         note = '- 备注：争议。仅适用于特定人群。\n  另一项研究有反面证据。\n- 来源：<https://example.com/source>\n'

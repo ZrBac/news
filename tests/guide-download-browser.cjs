@@ -7,6 +7,9 @@ const os = require("node:os");
 const root = path.resolve(process.env.NEWS_TEST_SITE || "_site");
 
 (async () => {
+  const directory = JSON.parse(await fs.readFile(path.join(root,"assets/news/guide-index.json"),"utf8"));
+  const held = directory.chapters.find(chapter => chapter.id === 15);
+  assert(held, "the requested chapter is present in this edition");
   let releaseIndex;
   const indexGate = new Promise((resolve) => {
     releaseIndex = resolve;
@@ -20,7 +23,7 @@ const root = path.resolve(process.env.NEWS_TEST_SITE || "_site");
     if (pathname.includes("guide-index.")) await indexGate;
     if (pathname.startsWith("/guide/chapters/")) {
       downloads.push(pathname);
-      if (failedChapter && /\/15\./.test(pathname))
+      if (failedChapter && pathname === held.file)
         return res.writeHead(503).end("try again");
     }
     if (pathname.endsWith("/")) pathname += "index.html";
@@ -95,12 +98,12 @@ const root = path.resolve(process.env.NEWS_TEST_SITE || "_site");
       );
       return (await cache.keys()).filter((request) =>
         request.url.includes("/guide/chapters/"),
-      ).length;
+      ).map(request => new URL(request.url).pathname);
     });
-    assert.equal(
-      saved,
-      33,
-      "one failed chapter does not discard the other chapters",
+    assert.deepEqual(
+      new Set(saved),
+      new Set(directory.chapters.filter(chapter => chapter.id !== held.id).map(chapter => chapter.file)),
+      "all chapters in this edition except the interrupted one are cached",
     );
     await page.locator("#guide-chapter").selectOption("19");
     await page.locator(".guide-entry details summary").first().click();

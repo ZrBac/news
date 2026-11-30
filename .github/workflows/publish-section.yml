@@ -118,7 +118,7 @@ jobs:
           NEWS_REFRESH_ENDPOINT: ${{ vars.NEWS_REFRESH_ENDPOINT }}
         run: |
           if [[ -s .cache/published/book.json ]]; then cp .cache/published/book.json news/guide/book.json; fi
-          python scripts/sync_life_guide.py
+          python scripts/sync_life_guide.py --published-fallback
           python scripts/build_news.py
       - uses: actions/setup-node@v6
         if: steps.revision.outputs.test == 'true'

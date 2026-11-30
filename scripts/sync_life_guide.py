@@ -68,10 +68,35 @@ def download(url, maximum=12_000_000):
     return body
 
 
+def restore_published(output):
+    from site_config import site_url
+    current = json.loads(output.read_bytes()) if output.exists() else {}
+    body = download(site_url('/guide/book.json'))
+    book = json.loads(body)
+    if (book.get('source') != REPO or book.get('schema') != 1 or
+            not re.fullmatch(r'[a-f0-9]{40}', book.get('revision', '')) or
+            len(book.get('chapters', [])) < 10 or len(book.get('entries', [])) < 100):
+        raise ValueError('Incomplete published guide')
+    chapters = {c['id'] for c in book['chapters']}
+    if not all(e.get('chapter') in chapters and e.get('body') and e.get('title') for e in book['entries']):
+        raise ValueError('Incomplete published chapter')
+    def date(edition):
+        return datetime.fromisoformat(edition['updatedAt'].replace('Z', '+00:00'))
+    if current and date(book) <= date(current):
+        return False
+    output.parent.mkdir(parents=True, exist_ok=True)
+    temporary = output.with_suffix('.tmp')
+    temporary.write_bytes(body)
+    temporary.replace(output)
+    return True
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--source', type=Path, help='Use a local upstream checkout')
     parser.add_argument('--output', type=Path, default=OUTPUT)
+    parser.add_argument('--published-fallback', action='store_true',
+                        help='Retain a newer published edition during an upstream outage')
     args = parser.parse_args()
     try:
         if args.source:
@@ -106,6 +131,13 @@ def main():
         temporary.replace(args.output)
         print(f'Life guide: {len(data["chapters"])} chapters, {len(data["entries"])} entries; {revision[:12]}')
     except Exception as exc:
+        if args.published_fallback:
+            try:
+                if restore_published(args.output):
+                    print('Upstream unavailable; restored the newer published guide.')
+                    return
+            except (OSError, ValueError, KeyError, TypeError):
+                pass
         if not args.output.exists():
             raise
         # An upstream outage must never erase a working offline book.

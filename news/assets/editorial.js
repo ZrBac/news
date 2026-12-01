@@ -45,7 +45,7 @@
     // two cards for the same event depending on input order.
     articles.forEach((article, index) => {
       const e = metadata(article);
-      const key = /^(?:notice-holidays-20\d{2}|space-return-\d{1,3})$/.test(article.briefEvent || "")
+      const key = /^(?:notice-(?:holidays|tax-confirm)-20\d{2}|notice-rail-invoice-20\d{2}-\d{2}-\d{2}|space-return-\d{1,3})$/.test(article.briefEvent || "")
         ? article.briefEvent : article.outingGroup || (e ? e.eventId : titleKey(article));
       const keys = ['group:' + key, 'title:' + titleKey(article)];
       const original = url(article.originalUrl || article.url);

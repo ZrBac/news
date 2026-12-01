@@ -60,6 +60,10 @@
   };
   const articleUrl = (article) =>
     safeUrl(article.originalUrl) || safeUrl(article.url);
+  const noticeSources = {
+    "gov-policy": {prefix: "https://www.gov.cn/zhengce/", name: "中国政府网"},
+    "rail-12306": {prefix: "https://www.12306.cn/mormhweb/zxdt/", name: "铁路 12306"},
+  };
   const categoryNames = {
     general: "综合热点",
     finance: "财经",
@@ -499,6 +503,7 @@
         state.data.articles.find((a) => a.id === id) ||
         state.data.housingArticles?.find((a) => a.id === id) ||
         state.data.gamingArticles?.find((a) => a.id === id) ||
+        state.data.techAlternates?.find((a) => a.id === id) ||
         state.data.briefArticles?.find((a) => a.id === id) ||
         state.data.modelReleases?.find((a) => a.id === id);
       if (!article) return;
@@ -572,15 +577,25 @@
       excerptKey.length >= 8 &&
       textKey(article.title).startsWith(excerptKey);
     const detail = window.NewsEditorial?.detail(article);
-    const summary = detail?.summary || (state.view === "brief" && window.NewsEditorial?.metadata(article)?.summary);
+    const official = article.officialNotice;
+    const officialSource = noticeSources[official?.sourceId];
+    const officialUrl = safeUrl(official?.url);
+    const verifiedNotice = officialSource?.prefix && officialUrl.startsWith(officialSource.prefix);
+    const guideUrl = safeUrl(article.serviceGuide?.url);
+    const terms = (verifiedNotice && typeof official.excerpt === "string" && official.excerpt) ||
+      (guideUrl && typeof article.serviceGuide.summary === "string" && article.serviceGuide.summary);
+    const summary = terms || detail?.summary || (state.view === "brief" && window.NewsEditorial?.metadata(article)?.summary);
+    const reference = verifiedNotice ? officialUrl : guideUrl;
+    const referenceLink = reference && reference !== articleUrl(article)
+      ? `<a href="${escape(reference)}" target="_blank" rel="noopener noreferrer">${verifiedNotice ? officialSource.name + "原公告" : "办理说明来源"}</a>` : "";
     const publishedLabel = article.sourceTimeBasis === "verified" ? "来源核对 " + formatTime(article.verifiedAt || article.publishedAt) : article.dateOnly ? dayOf(article.publishedAt) : relativeTime(article.publishedAt);
     const publishedTitle = article.sourceTimeBasis === "verified" ? "原公告未标注发布日期，此处为来源核对时间" : article.dateOnly ? dayOf(article.publishedAt) + "（来源仅提供日期）" : "北京时间 " + formatTime(article.publishedAt);
     return `<article class="article${read ? " read" : ""}" data-article-id="${escape(article.id)}"><div class="article-body">
       ${state.view === "brief" ? `<span class="article-number">${String(index + 1).padStart(2, "0")}</span>` : ""}
       <h3><a href="${escape(articleUrl(article))}" aria-label="${escape(article.title)}" target="_blank" rel="noopener noreferrer">${headline}</a></h3>
       ${article.category === "local" ? outingSummary(article) : ""}
-      ${summary ? `<p class="editorial-summary"${detail ? ' data-summary-source="article"' : ""}>${escape(summary)}</p>` : article.excerpt ? `<p${repeatsTitle ? ' class="repeated-excerpt"' : ""}>${escape(article.excerpt)}</p>` : ""}
-      <div class="article-meta"><span>${escape(source.name)}</span><time datetime="${escape(article.publishedAt)}" title="${escape(publishedTitle)}">${escape(publishedLabel)}</time><span class="category-label ${escape(article.category)}">${categoryNames[article.category]}</span>${trendBadge(article)}${read ? '<span class="read-label">已读</span>' : ""}</div>
+      ${summary ? `<p class="editorial-summary"${detail && !terms ? ' data-summary-source="article"' : ""}>${escape(summary)}</p>` : article.excerpt ? `<p${repeatsTitle ? ' class="repeated-excerpt"' : ""}>${escape(article.excerpt)}</p>` : ""}
+      <div class="article-meta"><span>${escape(source.name)}</span><time datetime="${escape(article.publishedAt)}" title="${escape(publishedTitle)}">${escape(publishedLabel)}</time><span class="category-label ${escape(article.category)}">${categoryNames[article.category]}</span>${article.modelStage === "preview" ? "<span>预览版</span>" : ""}${referenceLink}${trendBadge(article)}${read ? '<span class="read-label">已读</span>' : ""}</div>
       ${article.reports?.length ? `<details class="article-reports"><summary>其他 ${article.reports.length} 篇报道</summary>${article.reports.map((a) => `<a href="${escape(articleUrl(a))}" target="_blank" rel="noopener noreferrer">${escape(sourceFor(a).name)} · ${escape(a.title)}</a>`).join("")}</details>` : ""}
       </div>${outingRecord ? `<button class="text-button outing-save" data-outing-story="${escape(article.id)}" aria-pressed="${!!wanted}">${wanted?"已想去":"想去"}</button>` : `<button class="save-button${saved ? " saved" : ""}" data-save="${escape(article.id)}" aria-label="${saved ? "取消收藏" : "收藏"}：${escape(article.title)}" aria-pressed="${saved}" title="${saved ? "取消收藏" : "收藏文章"}">${icon("bookmark")}</button>`}</article>`;
   }
@@ -682,7 +697,23 @@
       (state.view === "local" && Array.isArray(data?.weekendArticles))
     );
   }
-  function matchingArticles() {
+  function mixTechLead(rows) {
+    const publisher = a => a.sourceId === "hot-discovery" ? sourceFor(a).name : a.sourceId;
+    const ordered = rows.slice();
+    for (let i = 2; i < Math.min(12, ordered.length); i++) {
+      const source = publisher(ordered[i]);
+      if (source !== publisher(ordered[i - 1]) || source !== publisher(ordered[i - 2])) continue;
+      const cutoff = Date.parse(ordered[i].publishedAt) - 4 * 3600000;
+      for (let j = i + 1; j < ordered.length && Date.parse(ordered[j].publishedAt) >= cutoff; j++) {
+        if (publisher(ordered[j]) !== source) {
+          ordered.splice(i, 0, ordered.splice(j, 1)[0]);
+          break;
+        }
+      }
+    }
+    return ordered;
+  }
+  function matchingArticles(balanceTech = true) {
     let articles =
       state.view === "saved"
         ? [...state.saved.values()].sort((a, b) =>
@@ -693,10 +724,12 @@
           : state.view === "models" && Array.isArray(state.data.modelReleases)
             ? state.data.modelReleases
             : state.data.articles;
-    if (state.view === "gaming")
+    const techLead = state.view === "tech" && !state.query && !state.date && state.source === "all" &&
+      !window.NewsPersonal?.onlyUnread();
+    if (state.view === "gaming" || techLead)
       articles = [
         ...new Map(
-          [...articles, ...(state.data.gamingArticles || [])].map((article) => [
+          [...articles, ...((techLead ? state.data.techAlternates : state.data.gamingArticles) || [])].map((article) => [
             article.id,
             article,
           ]),
@@ -743,12 +776,14 @@
       articles = articles.filter((a) => !window.NewsPersonal.isRead(a.id));
     if (state.view === "brief") return selectBrief(articles);
     if (state.view === "saved") return articles;
-    if (window.NewsEditorial)
-      return window.NewsEditorial.group(articles, (article) => {
+    if (window.NewsEditorial) {
+      const groups = window.NewsEditorial.group(articles, (article) => {
         const title = /^https?:\/\/news\.google\.com\//.test(article.url)
           ? article.title.replace(/ - [^-]+$/, "") : article.title;
         return title.replace(/[\s“”‘’"'《》【】「」。，、：:!?！？]/gu, "").toLowerCase();
       });
+      return techLead && balanceTech ? mixTechLead(groups) : groups;
+    }
     const groups = new Map();
     for (const article of articles) {
       const title = /^https?:\/\/news\.google\.com\//.test(article.url)
@@ -1173,7 +1208,7 @@
         "经济政策、金融市场与企业经营消息，按报道发布时间更新。";
     if (state.view === "livelihood")
       note.textContent =
-        "社保医保、补贴、就业与消费提醒，附官方辟谣消息。各地政策的适用范围和办理时间见原报道。";
+        "社保、个税、补贴、出行与消费提醒。同一项办事通知合并展示，可查看原公告和其他报道。";
     if (state.view === "gaming")
       note.textContent =
         "新游发布、版本更新、主机与游戏行业动态。可按来源、日期回看已收录报道。";
@@ -1185,13 +1220,13 @@
         "娱乐圈、影视和综艺消息，按发布时间更新。点击标题查看原报道。";
     if (state.view === "models")
       note.textContent =
-        "国内外 AI 模型发布、版本升级与开放使用消息，按发布时间排序。汇集官方公告与中文报道，展示近30天最新60条，点击标题阅读原文。";
+        "近 30 天的国内外模型发布、权重开放与 API 上线，最多 60 条。公开预览单独标明。";
     if (state.view === "tech")
       note.textContent =
-        "手机、电脑、硬件、系统与通用软件动态。AI 工具和模型发布分别收录在对应栏目。";
+        "手机、硬件、系统与软件动态。首屏穿插同时段的不同来源，「全部」可按时间阅读。";
     if (state.view === "ai")
       note.textContent =
-        "AI 工具、应用、研究、行业与监管动态。新模型发布和版本升级可在「模型」查看。";
+        "AI 工具、应用、评测与行业动态。新模型和版本升级可在「模型发布」查看。";
     if (state.view === "saved")
       note.textContent =
         "收藏保存在当前浏览器，可保留已超出资讯归档期限的条目。清除浏览器数据会移除收藏，不会自动跨设备同步。";
@@ -1588,6 +1623,9 @@
         )
       )
         throw new Error("Inconsistent source quality totals");
+      if (item.review && (!["days", "newCount", "uniqueCount"].every(key => count(item.review[key])) ||
+          item.review.days > 14 || item.review.uniqueCount > item.review.newCount))
+        throw new Error("Invalid source review totals");
     }
     return quality;
   }
@@ -1661,6 +1699,8 @@
             `<div class="source-row" data-source-id="${escape(source.id)}"><div class="source-name"><a href="${escape(safeUrl(source.home))}" target="_blank" rel="noopener noreferrer">${escape(source.name)} ${icon("arrow-up-right")}</a><small>${source.latestAt ? "最近发布：" + escape(formatTime(source.latestAt)) : source.status === "ok" ? "订阅中暂无可收录的近期资讯" : "本轮未取得有效资讯"}</small></div>` +
             `<span class="source-status ${source.status === "ok" ? "" : "unavailable"}">${source.status === "ok" ? (source.fetchedCount === 0 ? "● 已连接 · 暂无近期内容" : "● 本轮已连接") : "○ 暂不可用"}</span>` +
             `<dl class="source-metrics"><div><dt>近7天新增</dt><dd>${quality ? quality.newCount + " 条" : "—"}</dd></div><div><dt>同标题重复率</dt><dd>${rate}</dd></div><div><dt>连续未新增</dt><dd>${quality?.noNewDays == null ? "—" : quality.noNewDays + " 天"}</dd></div></dl>` +
+            (source.supplemental ? '<p class="source-flags">备用来源，仅补其他来源当天未收录的同题报道。</p>' : "") +
+            (quality?.review ? `<p class="source-flags">近 14 天观察 · 已记录 ${quality.review.days} 天，新增 ${quality.review.newCount} 条，其中 ${quality.review.uniqueCount} 条未与其他来源同日同题。</p>` : "") +
             (flags.length
               ? `<p class="source-flags">${flags.map(escape).join(" · ")}</p>`
               : "") +
@@ -2136,7 +2176,7 @@
   function validateData(data) {
     if (data?.readingLists && Array.isArray(data.extraArticles) && Array.isArray(data.articles)) {
       const byId = new Map([...data.extraArticles, ...data.articles].filter(validArticle).map(a => [a.id, a]));
-      for (const key of ["briefArticles", "gamingArticles", "modelReleases"])
+      for (const key of ["briefArticles", "gamingArticles", "modelReleases", "techAlternates"])
         data[key] = (data.readingLists[key] || []).map(id => byId.get(id)).filter(Boolean);
       delete data.readingLists;
       delete data.extraArticles;
@@ -2169,6 +2209,8 @@
         name: "DataError",
       });
     data.articles = data.articles.filter(validArticle);
+    if (Array.isArray(data.techAlternates))
+      data.techAlternates = data.techAlternates.filter(a => validArticle(a) && a.category === "tech");
     if (
       data.archive?.lookup &&
       (!window.NewsArchive.available(data) ||
@@ -2314,7 +2356,7 @@
         state.limit,
       ]);
     const needsArticles = () => {
-      const articles = matchingArticles();
+      const articles = matchingArticles(false);
       if (articles.length < needed()) return true;
       // The gaming snapshot already contains the newest 60 game stories.
       if (

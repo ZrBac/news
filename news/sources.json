@@ -9,6 +9,24 @@
     "color": "#b95039"
   },
   {
+    "id": "gov-policy",
+    "name": "中国政府网·政策文件",
+    "url": "https://www.gov.cn/zhengce/zuixin/ZUIXINZHENGCE.json",
+    "home": "https://www.gov.cn/zhengce/zuixin/",
+    "format": "gov-policy",
+    "category": "livelihood",
+    "color": "#9e473d"
+  },
+  {
+    "id": "rail-12306",
+    "name": "铁路12306·客运公告",
+    "url": "https://www.12306.cn/mormhweb/zxdt/index_zxdt.html",
+    "home": "https://www.12306.cn/mormhweb/zxdt/index_zxdt.html",
+    "format": "rail-notices",
+    "category": "livelihood",
+    "color": "#465f83"
+  },
+  {
     "id": "chinanews",
     "name": "中国新闻网",
     "url": "https://www.chinanews.com.cn/rss/china.xml",
@@ -89,6 +107,15 @@
     "color": "#8d443d"
   },
   {
+    "id": "nbs-data",
+    "name": "国家统计局·数据发布",
+    "url": "https://www.stats.gov.cn/sj/zxfb/",
+    "home": "https://www.stats.gov.cn/sj/zxfb/",
+    "format": "nbs-data",
+    "category": "finance",
+    "color": "#855e37"
+  },
+  {
     "id": "sspai",
     "name": "少数派",
     "url": "https://sspai.com/feed",
@@ -161,6 +188,24 @@
     "color": "#65774a"
   },
   {
+    "id": "stepfun-news",
+    "name": "阶跃星辰·官方动态",
+    "url": "https://www.stepfun.com/news",
+    "home": "https://www.stepfun.com/news",
+    "format": "stepfun-news",
+    "category": "models",
+    "color": "#584a92"
+  },
+  {
+    "id": "deepseek-news",
+    "name": "DeepSeek·官方动态",
+    "url": "https://api-docs.deepseek.com/zh-cn/updates/",
+    "home": "https://api-docs.deepseek.com/zh-cn/updates/",
+    "format": "deepseek-news",
+    "category": "models",
+    "color": "#475fa5"
+  },
+  {
     "id": "gnews-models-cn",
     "name": "国内模型·中文报道·聚合",
     "url": "https://news.google.com/rss/search?q=%28site%3Aithome.com+OR+site%3Aqbitai.com+OR+site%3Ajiqizhixin.com+OR+site%3Aleiphone.com%29+%28intitle%3ADeepSeek+OR+intitle%3A%E9%80%9A%E4%B9%89+OR+intitle%3AQwen+OR+intitle%3A%E6%99%BA%E8%B0%B1+OR+intitle%3AGLM+OR+intitle%3AKimi+OR+intitle%3AMiniMax+OR+intitle%3A%E8%B1%86%E5%8C%85+OR+intitle%3A%E6%B7%B7%E5%85%83+OR+intitle%3A%E6%96%87%E5%BF%83%29+%28intitle%3A%E5%8F%91%E5%B8%83+OR+intitle%3A%E6%8E%A8%E5%87%BA+OR+intitle%3A%E4%B8%8A%E7%BA%BF+OR+intitle%3A%E5%BC%80%E6%BA%90+OR+intitle%3A%E5%8D%87%E7%BA%A7%29+when%3A30d&hl=zh-CN&gl=CN&ceid=CN%3Azh-Hans",
@@ -215,7 +260,8 @@
     "home": "https://ent.cctv.com/",
     "category": "entertainment",
     "color": "#8d443d",
-    "titleFilter": "entertainment"
+    "titleFilter": "entertainment",
+    "supplemental": true
   },
   {
     "id": "gnews-ifeng-ent",
@@ -284,7 +330,8 @@
     "url": "https://news.google.com/rss/search?q=site%3Anews.cn%2Fent%2F+when%3A7d&hl=zh-CN&gl=CN&ceid=CN%3Azh-Hans",
     "home": "https://www.news.cn/ent/",
     "category": "entertainment",
-    "color": "#8d443d"
+    "color": "#8d443d",
+    "reviewDays": 14
   },
   {
     "id": "gcores",

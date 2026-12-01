@@ -88,6 +88,18 @@ class SourceQualityTests(unittest.TestCase):
         self.assertEqual(public['a']['duplicateCount'], 0)
         self.assertEqual(public['b']['duplicateCount'], 0)
 
+    def test_entertainment_review_covers_two_weeks_without_changing_weekly_metrics(self):
+        self.sources[0]['reviewDays'] = 14
+        state, _, _ = self.update(None, [])
+        stamp = self.now + timedelta(days=1)
+        state, _, _ = self.update(state, [self.article('a', 'exclusive', '新电影上映', stamp),
+                                          self.article('a', 'copy', '舞台剧开演', stamp),
+                                          self.article('b', 'primary', '舞台剧开演', stamp)], stamp)
+        _, public, _ = self.update(state, [], self.now + timedelta(days=8))
+        self.assertEqual(public['a']['newCount'], 0)
+        self.assertEqual(public['a']['review'], {'days': 3, 'newCount': 2, 'uniqueCount': 1})
+        self.assertNotIn('review', public['b'])
+
     def test_no_new_duration_requires_continuous_successful_observation(self):
         old = self.article('a', 'old')
         state, _, _ = self.update(None, [old])

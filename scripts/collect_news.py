@@ -23,6 +23,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 from news_schedule import collection_gap
+import official_news
 
 UTC = timezone.utc
 BEIJING = timezone(timedelta(hours=8))
@@ -35,7 +36,7 @@ AI_PATTERN = re.compile(
     r'Claude|Gemini|Copilot|DeepSeek[a-z0-9_.-]*|Qwen[a-z0-9_.-]*|Llama|Codex|'
     r'GLM[a-z0-9_.-]*|Kimi|MiniMax|Grok|Qoder|Cursor|Windsurf|Kiro|'
     r'RAG|MCP|agents?)(?![a-z0-9])|人工智能|大模型|语言模型|生成式|机器学习|'
-    r'智能体|通义|千问|智谱|豆包|具身智能', re.I)
+    r'智能体|通义|千问|智谱|豆包|具身智能|阶跃星辰|多模态模型|基座模型', re.I)
 FINANCE_TOPIC = re.compile(
     r'财经|经济|金融|股价|股票|股市|翻倍股|持股|质押|投资标的|标普|纳斯达克|证券|盈利|业绩|财报|营收|净利润|'
     r'银行|央行|货币|财政|利率|降息|加息|债券|国债|期货|基金|私募|公募|人民币|外汇|黄金|金价|油价|'
@@ -93,62 +94,76 @@ MODEL_NAME = re.compile(
     r'Gemini\s*\d|(?:Embedding)?Gemma|DeepSeek|Qwen[-\w.]*|Llama\s*\d|Grok[-\s]*\d|'
     r'Mistral[-\s]*(?:Large|Small|Medium|Nemo)|GLM[-\s]?\d|Kimi|MiniMax|'
     r'Sora|Veo[-\s]*\d|Imagen[-\s]*\d|Seedream|Seedance|Hunyuan|Wan[-\s]*\d|'
-    r'通义|智谱|豆包|混元|文心|千问', re.I)
+    r'Step(?:Audio)?[-\s]*\d|阶跃星辰|通义|智谱|豆包|混元|文心|千问', re.I)
 MODEL_TOPIC = re.compile(r'模型|\b(?:models?|LLMs?)\b', re.I)
 MODEL_VERSION = re.compile(r'GPT[-\s]?\d|gpt-oss|\bo[134](?:\b|-)|'
                            r'Claude\s+(?:Opus|Sonnet|Haiku|Fable|Mythos)\s*\d|Gemini\s*\d|'
                            r'(?:Embedding)?Gemma|DeepSeek[-\s]?(?:V|R|Math|Coder|OCR)\d|'
                            r'Qwen[-\w.]*\d|Llama\s*\d|Grok[-\s]*\d|GLM[-\s]?\d|'
                            r'Kimi[-\s]?K\d|MiniMax[-\s]?M\d|Mistral[-\s]*(?:Large|Small|Medium)|'
-                           r'Seedream|Seedance|Veo[-\s]*\d|Imagen[-\s]*\d', re.I)
+                           r'Step(?:Audio)?[-\s]*\d|Seedream|Seedance|Veo[-\s]*\d|Imagen[-\s]*\d', re.I)
+AI_MODEL_TYPE = re.compile(r'大模型|基座模型|旗舰模型|(?:多模态|生成|推理|翻译|语音|语言|视觉|世界|基础)模型|'
+                           r'模型\s+[A-Za-z][A-Za-z0-9.-]*[-\s]?\d|\b(?:LLM|foundation model)\b', re.I)
 MODEL_RELEASE = re.compile(r'发布|推出|上线|升级|开放|正式商用|亮相|'
                            r'\b(?:introducing|announc\w*|launch\w*|releas\w*|unveil\w*|debut\w*|'
-                           r'upgrad\w*|available|open[- ](?:source|weight))\b', re.I)
+                           r'upgrad\w*|available|open[- ]sourc(?:ed|ing))\b', re.I)
 MODEL_RUMOR = re.compile(r'即将|或将|有望|预计|传闻|据传|消息称|爆料|泄露|曝光|不等|提议|计划|'
                          r'^曝|正(?:在)?(?:开发|研发)|最快.{0,12}(?:发布|上线)|预测|将于|'
-                         r'\b(?:rumou?rs?|leaked?|reportedly|upcoming|expected)\b', re.I)
+                         r'(?:尚未|还未|拟|将)(?:正式|对外)?(?:发布|推出|上线|开放|开源)|'
+                         r'\b(?:rumou?rs?|leaked?|reportedly|upcoming|expected|delayed|postponed|plans? to)\b', re.I)
 MODEL_PRODUCT = re.compile(r'智能体|\bagent\b|插件|画布|登陆|登录|客户端|应用商店|'
                            r'Claude Code|ChatGPT|\b(?:canvas|extension|app)\b', re.I)
 MODEL_OTHER_NEWS = re.compile(r'巴士|汽车|氢燃料|基础组件|芯片软件|代码库|开源.*王座|额度|对话服务|'
-                              r'早报|午报|新品一览|审批机制|适配|工作负载|模型研发|'
+                              r'早报|午报|晚报|早知道|新品一览|审批机制|适配|工作负载|模型研发|'
+                              r'推迟|延期|评测报告|发布.{0,8}(?:评测|测评|排行榜|榜单)|'
                               r'(?:发布|推出).{0,40}(?:研发工具|开发工具|可复用工具)|\b(?:DGX|RTX|GPU)\b', re.I)
 MODEL_OPEN_RELEASE = re.compile(
     r'(?:宣布|正式|全面|首次|全量|现已|今日|今天)开源|'
     r'开源(?:了|其)?\s*(?:[1-9]\d*|[一二三四五六七八九十两]+)\s*(?:款|个|种).{0,12}模型|'
     r'开源(?:了|其)?(?:\s|大语言模型|多模态模型|大模型|模型)*(?:' + MODEL_NAME.pattern + r')|'
     r'(?:模型|' + MODEL_VERSION.pattern + r').{0,20}开源(?:[，。!！]|$)', re.I)
-OFFICIAL_MODEL_SOURCES = {'openai-models', 'gnews-anthropic-models', 'gnews-qwen-models', 'deepmind'}
+OFFICIAL_MODEL_SOURCES = {'openai-models', 'gnews-anthropic-models', 'gnews-qwen-models', 'deepmind',
+                          'deepseek-news', 'stepfun-news'}
 
 
 def is_model_release(title, source_id=''):
-    title = title.rsplit(' - ', 1)[0]
-    if MODEL_RUMOR.search(title) or MODEL_OTHER_NEWS.search(title):
+    title = unicodedata.normalize('NFKC', title.rsplit(' - ', 1)[0])
+    if MODEL_RUMOR.search(title) or MODEL_OTHER_NEWS.search(title) or title.count(';') >= 2:
         return False
-    named = MODEL_NAME.search(title)
-    topic = MODEL_TOPIC.search(title)
-    if not named and not (topic and AI_PATTERN.search(title)):
-        return False
-    if not topic and not MODEL_VERSION.search(title):
-        return False
-    # A branded app or agent receiving a feature is not a model launch.
-    if MODEL_PRODUCT.search(title):
-        return False
-    if re.search(r'押注|采用|评测|如何|教程', title) and not re.search(r'发布|推出|上线|升级|开放|亮相', title):
-        return False
-    if MODEL_RELEASE.search(title) or MODEL_OPEN_RELEASE.search(title):
-        return True
-    # Official model posts often use “Qwen-X: ...” or “Gemini X: ...”.
-    return bool(source_id in OFFICIAL_MODEL_SOURCES and named and named.start() <= 5
-                and (':' in title or '：' in title))
+    # Keep the release verb and its subject together. A television launch in a
+    # second clause does not turn a story about its model supplier into a launch.
+    official = source_id in OFFICIAL_MODEL_SOURCES
+    for clause in re.split(r'[:;,。!?|]', title):
+        named = MODEL_NAME.search(clause)
+        version = MODEL_VERSION.search(clause)
+        topic = MODEL_TOPIC.search(clause)
+        if not (version or AI_MODEL_TYPE.search(clause) or (topic and (named or AI_PATTERN.search(clause)))):
+            continue
+        if MODEL_PRODUCT.search(clause) or re.search(r'押注|采用|评测|测评|如何|教程|'
+                r'(?:车型|电视|手机|座舱|工具|平台).{0,16}(?:搭载|接入|首搭|开放域)', clause):
+            continue
+        if MODEL_RELEASE.search(clause) or MODEL_OPEN_RELEASE.search(clause):
+            return True
+        if (official and version and named and named.start() <= 5
+                and not re.search(r'评测|教程|回顾|\b(?:review|benchmark|tutorial|pricing)\b', title, re.I)):
+            if title.startswith(clause + ':') or re.search(r'更新(?:$|\s)', clause):
+                return True
+    return bool(AI_MODEL_TYPE.search(title) and re.search(r'权重(?:现已|正式|已)?(?:开源|开放下载)|'
+                r'(?:公开|开放)(?:了)?模型权重', title))
 
 
 def article_category(title, source):
     original_title = title
     title = title.rsplit(' - ', 1)[0]
     category = source['category']
-    # A public holiday notice remains public-service news even in a tech feed.
+    if source.get('format') == 'rail-notices':
+        return 'livelihood' if RAIL_SERVICE.search(title) else None
+    if source.get('format') == 'nbs-data':
+        return 'finance' if ECONOMIC_DATA.search(title) else None
+    # Practical notices also appear in tech and financial feeds.
     if (category in ('general', 'finance', 'livelihood', 'tech', 'ai')
-            and source['id'] not in INTERNATIONAL_SOURCES and is_holiday_notice(title)):
+            and source['id'] not in INTERNATIONAL_SOURCES and
+            (is_holiday_notice(title) or service_topic(title))):
         return 'livelihood'
     if source.get('titleFilter') == 'hangzhou-camping':
         # Some local camping guides use a scenic headline; verify their body in collect_weekend.
@@ -177,6 +192,8 @@ def article_category(title, source):
     if is_model_release(title, source['id']):
         return 'models'
     if category == 'models':
+        if source['id'] in ('deepseek-news', 'stepfun-news') and re.search(r'应用|API|评测|测评|工具', title, re.I):
+            return 'ai'
         return None
     if category in ('general', 'finance', 'local', 'livelihood') and source['id'] not in INTERNATIONAL_SOURCES:
         # Weekend activities stay separate from housing and public-service news.
@@ -251,6 +268,59 @@ INTERNATIONAL_SOURCES = {'chinanews-world', 'dw', 'rfi'}
 HOLIDAY_NOTICE = re.compile(r'节假日.{0,12}(?:安排|通知)|放假安排')
 NOTICE_SPECULATION = re.compile(r'预测|猜测|网传|疑似|或将|预计|尚未|未(?:公布|发布)|辟谣|不实|回顾|往年|攻略')
 PUBLIC_NEWS_DOMAINS = ('gov.cn', 'news.cn', 'xinhuanet.com', 'cctv.com', 'chinanews.com.cn')
+RAIL_SERVICE = re.compile(r'电子发票|电子客票|车票|购票|改签|退票|身份核验|旅客.{0,8}(?:服务|携带)|铁路12306|全国铁路')
+ECONOMIC_DATA = re.compile(r'价格|指数|经济|工业|生产|房地产|消费|能源|就业|投资|进出口|收入|利润|制造业|贸易|工资|GDP|PMI')
+
+
+def service_topic(title):
+    if (FOREIGN_SERVICE_LOCATION.search(title) or LIVELIHOOD_NOISE.search(title)
+            or NOTICE_SPECULATION.search(title)):
+        return ''
+    if re.search(r'铁路|火车票|12306', title) and re.search(r'电子发票|电子客票发票', title):
+        if re.search(r'优化|开具|代开|开票|申领|报销|推广', title):
+            return 'rail-invoice'
+    if re.search(r'专项附加扣除', title) and re.search(r'确认|填报|申报|办理', title):
+        return 'tax-confirm'
+    if (re.search(r'个税|个人所得税|公积金|社保|医保|养老金|补贴', title)
+            and re.search(r'申领|办理|提取|缴存|缴费|申报|退税|报销|领取', title)
+            and ('公积金' in title or not is_hangzhou_housing(title))):
+        return 'service'
+    return ''
+
+
+def service_event(article):
+    title = unicodedata.normalize('NFKC', article.get('title', '').rsplit(' - ', 1)[0])
+    topic = service_topic(title)
+    if topic not in ('tax-confirm', 'rail-invoice'):
+        return ''
+    published = parse_date(article.get('publishedAt'))
+    if not published:
+        return ''
+    day = published.astimezone(BEIJING).date()
+    text = re.sub(r'\s+', '', title + ' ' + article.get('excerpt', ''))
+    if topic == 'tax-confirm':
+        if '确认' not in title and not re.search(r'20\d{2}年度.{0,18}(?:填报|申报)', text):
+            return ''
+        year = re.search(r'(20\d{2})年度?(?:的)?(?:个税|个人所得税|专项附加扣除)', text)
+        # Annual confirmation opens at year end. Outside that window require
+        # the named tax year rather than guessing which filing it concerns.
+        target = year[1] if year else str(day.year + 1) if day.month in (11, 12) else ''
+        return 'notice-tax-confirm-' + target if target else ''
+    if not re.search(r'优化|购票人.{0,14}(?:乘车人|旅客)|(?:乘车人|旅客).{0,8}代开', text):
+        return ''
+    effective = re.search(r'(?:(20\d{2})年)?(\d{1,2})月(\d{1,2})日[)）]?起', text)
+    if effective:
+        try:
+            month = int(effective[2])
+            year = int(effective[1]) if effective[1] else day.year
+            if not effective[1] and abs(day.month - month) == 11:
+                year += 1 if month == 1 else -1
+            day = day.replace(year=year, month=month, day=int(effective[3]))
+        except ValueError:
+            return ''
+    elif not re.search(r'今天起|今日起|今起', title):
+        return ''
+    return 'notice-rail-invoice-' + day.isoformat()
 
 
 def is_holiday_notice(title):
@@ -274,7 +344,7 @@ def holiday_event(article):
 
 
 def brief_event(article):
-    notice = holiday_event(article)
+    notice = holiday_event(article) or service_event(article)
     if notice:
         return notice
     # Mission numbers are unique. A return and its replay are one event,
@@ -303,12 +373,12 @@ def brief_event(article):
 def public_notice(article):
     """Narrow fallback for confirmed, broadly applicable service announcements."""
     host = urllib.parse.urlsplit(safe_url(article.get('originalUrl') or article.get('url')) or '').hostname or ''
-    if not any(host == d or host.endswith('.' + d) for d in PUBLIC_NEWS_DOMAINS):
+    if not any(host == d or host.endswith('.' + d) for d in (*PUBLIC_NEWS_DOMAINS, '12306.cn')):
         return False
     title = article.get('title', '')
     if NOTICE_SPECULATION.search(title):
         return False
-    if holiday_event(article):
+    if holiday_event(article) or service_event(article):
         return True
     return bool(re.search(r'国务院|教育部|国家医保局|人力资源社会保障部|中央气象台', title)
                 and re.search(r'发布|启动|调整|出台|实施|生效|预警', title)
@@ -661,12 +731,38 @@ def parse_housing_daily(data, source, now):
     return articles
 
 
+OFFICIAL_FORMATS = {'gov-policy', 'rail-notices', 'nbs-data', 'stepfun-news', 'deepseek-news'}
+
+
+def parse_official(data, source, now):
+    articles = []
+    for title, url, day in official_news.collect_rows(source, data, now.astimezone(BEIJING).date(), fetch):
+        title = plain(title)[:240]
+        category = article_category(title, source)
+        date = parse_date(day + 'T00:00:00+08:00')
+        if not category or not now - timedelta(days=30) <= date <= now:
+            continue
+        excerpt = ''
+        if source['format'] == 'rail-notices' and service_topic(title) == 'rail-invoice':
+            try:
+                excerpt = official_news.railway_terms(fetch(url))
+            except (OSError, ValueError):
+                pass  # The list still supplies a verified title, date and permalink.
+        articles.append({'id': hashlib.sha256(url.encode()).hexdigest()[:16], 'title': title,
+                         'url': url, 'sourceId': source['id'], 'category': category, 'dateOnly': True,
+                         'publishedAt': iso(date), 'excerpt': excerpt[:90]})
+    return articles
+
+
 def collect(source, now):
     status = {k: source[k] for k in ('id', 'name', 'home', 'category', 'color')}
     status['checkedAt'] = iso(now)
+    if source.get('supplemental'):
+        status['supplemental'] = True
     started = time.monotonic()
     try:
-        parser = {'housing-daily-list': parse_housing_daily, 'cctv-json': parse_cctv}.get(source.get('format'), parse_feed)
+        parser = (parse_official if source.get('format') in OFFICIAL_FORMATS else
+                  {'housing-daily-list': parse_housing_daily, 'cctv-json': parse_cctv}.get(source.get('format'), parse_feed))
         articles = parser(fetch(source['url']), source, now)
         if not articles and source.get('format') in ('housing-daily-list', 'cctv-json'):
             raise ValueError('No dated articles from the last 30 days')
@@ -681,6 +777,8 @@ def collect(source, now):
 
 def merge_articles(previous, incoming, now, allowed_sources):
     by_url = {}
+    supplemental = {key for key in allowed_sources if isinstance(allowed_sources, dict)
+                    and allowed_sources[key].get('supplemental')}
     for article in previous + incoming:
         if not isinstance(article, dict):
             continue
@@ -707,8 +805,23 @@ def merge_articles(previous, incoming, now, allowed_sources):
             clean['category'] = article_category(clean['title'], source)
         if not clean['category']:
             continue
-        if clean['title']:
-            by_url[url] = clean
+        if not clean['title']:
+            continue
+        if source.get('format') in OFFICIAL_FORMATS and article.get('dateOnly') is True:
+            clean['dateOnly'] = True
+        existing = by_url.get(url)
+        if existing and clean['sourceId'] in supplemental and existing['sourceId'] not in supplemental:
+            continue
+        if existing and source.get('format') == 'rail-notices' and not clean['excerpt']:
+            clean['excerpt'] = existing['excerpt']
+        by_url[url] = clean
+    if supplemental:
+        def coverage_key(article):
+            day = parse_date(article['publishedAt']).astimezone(BEIJING).date()
+            return article['category'], day, quality_title_key(article)
+        primary = {coverage_key(a) for a in by_url.values() if a['sourceId'] not in supplemental}
+        by_url = {u: a for u, a in by_url.items()
+                  if a['sourceId'] not in supplemental or coverage_key(a) not in primary}
     # Exact duplicate titles from the same publisher are revisions, not new stories.
     seen = set()
     result = []
@@ -811,6 +924,7 @@ def update_source_quality(previous_state, sources, statuses, incoming, baseline,
     stamp = iso(now)
     today = now.astimezone(BEIJING).date()
     first_day = (today - timedelta(days=QUALITY_WINDOW_DAYS - 1)).isoformat()
+    review_start = (today - timedelta(days=13)).isoformat()
     oldest = (today - timedelta(days=30)).isoformat()
     state = {'schema': 1, 'startedAt': (previous_state or {}).get('startedAt', stamp),
              'updatedAt': stamp, 'sources': {}}
@@ -838,7 +952,7 @@ def update_source_quality(previous_state, sources, statuses, incoming, baseline,
             old = {'identity': identity, 'startedAt': stamp, 'seen': [], 'daily': [],
                    'failureStreak': 0, 'lastCheckedAt': None, 'lastNewAt': None, 'noNewSince': None}
         current = {**old, 'seen': [list(row) for row in old['seen']
-                                  if row[2] >= oldest or (row[3] and row[3] >= first_day)],
+                                  if row[2] >= oldest or (row[3] and row[3] >= review_start)],
                    'daily': [dict(day) for day in old['daily'] if day['date'] >= oldest]}
         seen = {row[0]: row for row in current['seen']}
         titles = {(row[1], row[2]) for row in current['seen']}
@@ -914,6 +1028,12 @@ def update_source_quality(previous_state, sources, statuses, incoming, baseline,
             'observedDays': len(days), 'failureStreak': tracked['failureStreak'],
             'noNewDays': int((now - no_new_since).total_seconds() // 86400) if no_new_since else None,
             'lastNewAt': tracked.get('lastNewAt'), 'daily': days})
+        if source.get('reviewDays') == 14:
+            observed = [d for d in tracked['daily'] if d['date'] >= review_start]
+            new_titles = [r for r in tracked['seen'] if r[3] and r[3] >= review_start]
+            public['sources'][-1]['review'] = {
+                'days': len(observed), 'newCount': len(new_titles),
+                'uniqueCount': sum(len(title_sources[(r[1], r[2])]) == 1 for r in new_titles)}
     return state, public
 
 

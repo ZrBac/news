@@ -128,12 +128,38 @@ def build_news_pages(data, output):
                 data[key], data['trends'] = news_trends.annotate(data[key], data['trendState'], observed)
     # Publish only the small deterministic fallback score; the AI's validated
     # priority is already in editorial. Normal category lists stay chronological.
+    official_notices, service_guides = {}, {}
+    for article in data['articles']:
+        if article.get('sourceId') in ('rail-12306', 'gov-policy'):
+            event = news.brief_event(article)
+            if event:
+                official_notices[event] = {k: article[k] for k in ('url', 'sourceId', 'excerpt') if k in article}
+        elif article.get('category') == 'livelihood':
+            event = news.service_event(article)
+            if event and event not in service_guides:
+                # A complete, explicitly dated instruction can be reused by the
+                # same event's other reports without turning “tomorrow” into today.
+                link = news.publisher_url(article.get('originalUrl') or article.get('url'))
+                for sentence in re.findall(r'[^。！？!?…]+[。！]', article.get('excerpt', '')):
+                    if (link and re.search(r'\d+\s*月\s*\d+\s*日', sentence)
+                            and re.search(r'(?:通过|登录|前往|可在).{0,22}(?:App|网站|平台|窗口|客户端|小程序|12306)', sentence, re.I)
+                            and not re.search(r'今[天日]|明[天日]|昨日|昨日起', sentence)):
+                        service_guides[event] = {'summary': sentence.strip(), 'url': link}
+                        break
+
     def annotate(article):
         if news.public_notice(article):
             article = {**article, 'briefPriority': 3}
         elif news.brief_roundup(article):
             article = {**article, 'briefPriority': 0}
         event = news.brief_event(article)
+        if event in official_notices:
+            article = {**article, 'officialNotice': official_notices[event]}
+        elif event in service_guides:
+            article = {**article, 'serviceGuide': service_guides[event]}
+        if (article.get('category') == 'models' and re.search(r'\bpreview\b|预览版|公开预览|技术预览', article['title'], re.I)
+                and not re.search(r'结束预览|正式版|正式商用|generally available', article['title'], re.I)):
+            article = {**article, 'modelStage': 'preview'}
         return {**article, 'briefEvent': event} if event else article
     data = {**data, **{key: [annotate(a) for a in data[key]] for key in
                       ('articles', 'modelReleases', 'housingArticles') if key in data}}
@@ -259,7 +285,21 @@ def build_news_pages(data, output):
             if other:
                 article['reports'] = other[:5]
     gaming = [article for article in articles if article.get('category') == 'gaming'][:60]
+    # When a prolific publisher fills page one, include a small pool from other
+    # publishers for the technology lead. The archive itself stays in date order.
+    tech = [a for a in articles if a.get('category') == 'tech']
+    tech_alternates, counts = [], {}
+    if len(tech) >= 12:
+        cutoff = news.parse_date(tech[11]['publishedAt']) - timedelta(hours=4)
+        for article in tech:
+            if news.parse_date(article['publishedAt']) < cutoff:
+                break
+            source = article.get('sourceId')
+            if counts.get(source, 0) < 4:
+                tech_alternates.append(article)
+                counts[source] = counts.get(source, 0) + 1
     latest = {**data, 'articles': articles[:size], 'modelReleases': releases, 'gamingArticles': gaming,
+              'techAlternates': tech_alternates,
               'housingArticles': housing,
               'briefArticles': brief_articles, 'briefDays': brief_days,
               'archive': {'pages': pages, 'loaded': 0, 'total': len(articles),
@@ -309,7 +349,7 @@ def build_news_pages(data, output):
         reader['sections'][name] = path
     known = {a['id'] for a in reader['articles']}
     extras, lists = {}, {}
-    for key in ('briefArticles', 'gamingArticles', 'modelReleases'):
+    for key in ('briefArticles', 'gamingArticles', 'modelReleases', 'techAlternates'):
         rows = reader.pop(key)
         lists[key] = [a['id'] for a in rows]
         extras.update({a['id']:a for a in rows if a['id'] not in known})

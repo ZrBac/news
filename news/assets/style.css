@@ -1863,3 +1863,7 @@ dialog::backdrop {
   #view-note.brief-note { min-height: 0; }
   .filter-row { margin-bottom: 0; }
 }
+
+.saved-navigation { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-block: .7rem; }
+.saved-navigation label { display: flex; align-items: center; gap: .5rem; }
+.saved-navigation[hidden] { display: none; }

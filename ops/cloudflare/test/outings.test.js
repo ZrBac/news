@@ -1,20 +1,25 @@
 import test from "node:test";
+import { createHash } from "node:crypto";
+const device = "a".repeat(44), otherDevice = "b".repeat(44), reader = "c".repeat(44);
+const hash = token => createHash("sha256").update(token).digest("hex");
+const credentials = {OUTING_DEVICE_HASHES: [device, otherDevice].map(hash).join(","), OUTING_READER_HASH:hash(reader)};
+const authorized = {Authorization:"Bearer " + device};
 import assert from "node:assert/strict";
 import worker, { NewsCoordinator } from "../src/worker.js";
 
-test("shared outing feedback works without credentials, survives restart and can be undone", async () => {
+test("authorized shared outing feedback survives restart and can be undone", async () => {
   const data = new Map();
   const ctx = { blockConcurrencyWhile: fn => fn(), storage: {
     get: async key => structuredClone(data.get(key)),
     put: async (key,value) => data.set(key,structuredClone(value)),
   }};
-  const env = { NEWS_SITE_URL: "https://news.example.com", REQUEST_LIMITER:{limit:async()=>({success:true})} };
+  const env = { ...credentials, NEWS_SITE_URL: "https://news.example.com", REQUEST_LIMITER:{limit:async()=>({success:true})} };
   let object = new NewsCoordinator(ctx, env);
   env.COORDINATOR = {idFromName:name=>name,get:name=>{
     assert.equal(name,"outings"); return {fetch:req=>object.fetch(req)};
   }};
   const call = (body, origin="https://news.example.com") => worker.fetch(new Request("https://worker.example/api/outings/profile", {
-    method:body?"POST":"GET", headers:{...(origin?{Origin:origin}:{})},
+    method:body?"POST":"GET", headers:{...authorized,...(origin?{Origin:origin}:{})},
     ...(body?{body:JSON.stringify(body)}:{}),
   }),env);
   assert.equal((await call(null)).status,200);
@@ -43,11 +48,11 @@ function fixture() {
     put:async (key,value)=>{for (const [k,v] of typeof key === "string" ? [[key,value]] : Object.entries(key)) data.set(k,structuredClone(v));},
     list:async ({prefix,startAfter,limit})=>new Map([...data].filter(([k])=>k.startsWith(prefix) && (!startAfter || k>startAfter)).sort(([a],[b])=>a.localeCompare(b)).slice(0,limit)),
   }};
-  const env={NEWS_SITE_URL:"https://news.example.com",REQUEST_LIMITER:{limit:async()=>({success:true})}};
+  const env={...credentials,NEWS_SITE_URL:"https://news.example.com",REQUEST_LIMITER:{limit:async()=>({success:true})}};
   let object=new NewsCoordinator(ctx,env);
   env.COORDINATOR={idFromName:n=>n,get:()=>({fetch:r=>object.fetch(r)})};
   const call=(path,body,origin="https://news.example.com",headers={})=>worker.fetch(new Request("https://worker.example/api/outings/"+path,{
-    method:body?"POST":"GET",headers:{...(origin?{Origin:origin}:{}),"CF-Connecting-IP":"test-ip",...headers},
+    method:body?"POST":"GET",headers:{...authorized,...(origin?{Origin:origin}:{}),"CF-Connecting-IP":"test-ip",...headers},
     ...(body?{body:JSON.stringify(body)}:{})}),env);
   return {call,data,env,restart:()=>{object=new NewsCoordinator(ctx,env);}};
 }
@@ -91,7 +96,7 @@ test("shared wanted places keep their source and reject unsafe links", async()=>
   assert.equal((await (await call('profile')).json()).records[0].url,record.url);
 });
 
-test("shared sync retains request limits and origin checks without requiring pairing", async()=>{
+test("shared sync retains request limits and origin checks after device verification", async()=>{
   const {call,env}=fixture();
   assert.equal((await call("connect",{code:"246810"})).status,404);
   assert.equal((await call("profile")).status,200);
@@ -105,15 +110,16 @@ test("shared sync retains request limits and origin checks without requiring pai
   assert.equal((await call("journal")).status,429);
 });
 
-test("old cached clients and new browsers use the same shared records", async()=>{
+test("only verified devices share notes; the collector can only read preferences", async()=>{
   const {call}=fixture();
-  const legacy={Authorization:"Bearer retired-browser-credential"};
-  assert.equal((await call("profile",{action:"record",id:"event:reading",title:"阅读",status:"want"},"https://news.example.com",legacy)).status,200);
-  assert.equal((await (await call("profile")).json()).records.length,1);
-  assert.equal((await call("journal",batch(put("1",entry("a"))))).status,200);
-  const saved=await (await call("journal",null,"https://news.example.com",legacy)).json();
-  assert.equal(saved.records.length,1);
-  assert.equal(JSON.stringify(saved).includes("retired-browser-credential"),false);
+  const origin="https://news.example.com", as=token=>({Authorization:token ? "Bearer "+token : ""});
+  for (const token of ["", "retired-browser-credential"])
+    for (const route of ["profile","journal"]) assert.equal((await call(route,null,origin,as(token))).status,401);
+  assert.equal((await call("profile",{action:"record",id:"event:reading",title:"阅读",status:"want"},origin,as(device))).status,200);
+  assert.equal((await (await call("profile",null,origin,as(otherDevice))).json()).records.length,1);
+  assert.equal((await call("profile",null,null,as(reader))).status,200);
+  assert.equal((await call("profile",{action:"remove",id:"event:reading"},origin,as(reader))).status,401);
+  assert.equal((await call("journal",null,origin,as(reader))).status,401);
 });
 
 test("journal merges two devices, keeps data separate, and retry cannot resurrect another device's deletion", async()=>{

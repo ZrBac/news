@@ -182,6 +182,28 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     assert.deepEqual(errors,[]);
     await secondContext.close();
     await context.close();
-    console.log("Outing sync passed: ordinary entry without credentials, legacy cleanup, offline merge, deletes and AI input separation");
+    const locked = await browser.newContext({serviceWorkers:"block"});
+    const exampleCode = "x".repeat(44);
+    let authorizedReads = 0;
+    await locked.route("**/api/outings/**", route => {
+      if (route.request().headers().authorization !== "Bearer "+exampleCode)
+        return route.fulfill({status:401,json:{status:"device_required"}});
+      authorizedReads++;
+      return route.fulfill({json:{schema:1,records:[],settings:{},version:0}});
+    });
+    const devicePage = await locked.newPage();
+    await devicePage.goto(base+"/#tonight");
+    await devicePage.locator("#outing-device > summary").click();
+    await devicePage.locator("[name=deviceCode]").fill(exampleCode);
+    await devicePage.locator("#outing-device-form button").click();
+    await devicePage.locator("#outing-device").waitFor({state:"hidden"});
+    await Promise.all([
+      devicePage.waitForRequest(r => r.url().includes("/api/outings/") &&
+        r.headers().authorization === "Bearer "+exampleCode),
+      devicePage.reload(),
+    ]);
+    assert(authorizedReads>0);
+    await locked.close();
+    console.log("Outing sync passed: verified devices and local reading, legacy cleanup, offline merge, deletes and AI input separation");
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode=1; });

@@ -24,6 +24,7 @@ test("Workers runtime: SQLite coordinator serializes requests and keeps cooldown
     ),
     compatibilityDate: "2026-09-01",
     bindings: {
+      OUTING_DEVICE_HASHES: "16849877c6c21ef0bfa68e4f6747300ddb171b170b9f00e189edc4c2fc4db93e",
       NEWS_SITE_URL: "https://news.example.com",
       GITHUB_TOKEN: "test-only",
       OPENAI_API_KEY: "test-only-model",
@@ -118,7 +119,7 @@ test("Workers runtime: SQLite coordinator serializes requests and keeps cooldown
     assert.equal(completed.status,"ok","real SQLite alarm completes without holding the client connection open");
     assert.equal(completed.result.ideas.length,3);
     const profileUrl = "https://api.example.com/api/outings/profile";
-    const profileHeaders = {Origin:"https://news.example.com"};
+    const profileHeaders = {Authorization:"Bearer " + "a".repeat(44),Origin:"https://news.example.com"};
     const saved = await mf.dispatchFetch(profileUrl, {method:"POST", headers:profileHeaders,
       body:JSON.stringify({action:"record",id:"place:craft",title:"室内手作",status:"visited"})});
     assert.equal(saved.status,200);

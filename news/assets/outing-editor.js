@@ -68,6 +68,14 @@
   }
   const fresh = (value, hours, now = Date.now()) => validDate(value) &&
     now - Date.parse(value) >= -300000 && now - Date.parse(value) <= hours * 3600000;
+  function bookingEligible(p, now) {
+    const appointment = p.needsBooking ?? (p.type === "rainy" && !/书店|图书馆/.test(p.name) &&
+      /预约|报名|订场|开课|体验课|工坊|工作坊|球场|木工|陶艺|手作|手工课/.test(p.name + " " + (p.details || "")));
+    if (p.discovery || !appointment) return true;
+    const proof = p.openingEvidence;
+    return !!proof && !!url(proof.url) && fresh(proof.checkedAt, 7 * 24, now) &&
+      (proof.booking === true || fresh(proof.publishedOn + "T00:00:00+08:00", 30 * 24, now));
+  }
   function campingEligible(p, now) {
     if (p.type !== "camping" && !/露营|营地|野营/.test(p.name || "")) return true;
     const proof = p.campingAccess;
@@ -80,7 +88,7 @@
     const rows = (Array.isArray(trip?.picks) ? trip.picks : []).concat(Array.isArray(trip?.alternatives) ? trip.alternatives : []);
     return JSON.stringify([dayOf(new Date(now).toISOString()), fresh(trip?.weather?.updatedAt,24,now),
       fresh(trip?.weather?.updatedAt,48,now), rows.filter(p => p && typeof p === 'object')
-        .map(p => [window.OutingLibrary.newlyAdded(p, now), campingEligible(p, now), p.discovery ? fresh(p.verifiedAt,48,now) : !p.dynamic || fresh(p.verifiedAt,7*24,now)])]);
+        .map(p => [window.OutingLibrary.newlyAdded(p, now), campingEligible(p, now), bookingEligible(p, now), p.discovery ? fresh(p.verifiedAt,48,now) : !p.dynamic || fresh(p.verifiedAt,7*24,now)])]);
   }
   let lastRender, clockState, visiblePicks = new Map();
   function render(data, state, formatTime) {
@@ -113,7 +121,7 @@
         [weather.low, weather.high, weather.rainProbability, weather.rainMm, weather.windKmh, weather.code].every(Number.isFinite) &&
         ((p.setting === "indoor" || (!p.setting && p.type === "rainy")) || (weather.code < 51 && weather.rainProbability < 60 && weather.rainMm < 3 && weather.windKmh < 30)) &&
         (!p.discovery || fresh(p.verifiedAt,48,now)) &&
-        (!p.dynamic || fresh(p.verifiedAt,7*24,now)) && campingEligible(p, now) &&
+        (!p.dynamic || fresh(p.verifiedAt,7*24,now)) && campingEligible(p, now) && bookingEligible(p, now) &&
         Array.isArray(p.sources) && p.sources.some(s => url(s.url)) &&
         !window.OutingLibrary.excluded.test(p.name) && !window.OutingProfile?.excludes(p);
     });
@@ -165,6 +173,7 @@
           ${newsLinks.map(n => `<p class="trip-news"><a href="${esc(url(n.url))}" target="_blank" rel="noopener noreferrer">${esc(n.title)} ↗</a><span>报道 ${esc(formatTime(n.publishedAt))}</span></p>`).join("")}
           <div class="trip-links">${reference}${map ? `<a href="${esc(map)}" target="_blank" rel="noopener noreferrer">查路线和车程 ↗</a>` : ""}${p.bookingUrl && url(p.bookingUrl) ? `<a href="${esc(url(p.bookingUrl))}" target="_blank" rel="noopener noreferrer">预约入口 ↗</a>` : ""}${links.map(l => `<a href="${esc(url(l.url))}" target="_blank" rel="noopener noreferrer">${esc(l.label || "来源原文")} ↗</a>`).join("")}</div>
           ${p.campingAccess ? `<p class="trip-note">${esc(p.campingAccess.parking)} ${esc(p.campingAccess.stove)} <a href="${esc(url(p.campingAccess.url))}" target="_blank" rel="noopener noreferrer">营地安排 ↗</a></p>` : ""}
+          ${p.needsBooking && url(p.openingEvidence?.url) ? `<p><a href="${esc(url(p.openingEvidence.url))}" target="_blank" rel="noopener noreferrer">查看预约依据 ↗</a></p>` : ""}
           ${p.verifiedAt ? `<p class="trip-note">来源核对 ${esc(formatTime(p.verifiedAt))}；开放、费用与余位以主办方最新公告为准。</p>` : ""}
           <div class="trip-feedback">${Object.entries(statuses).filter(([value])=>value!=='want').map(([value,label]) => `<button class="text-button" data-outing-feedback="${value}" aria-pressed="${record?.status === value}">${label}</button>`).join("")}</div>
         </details>

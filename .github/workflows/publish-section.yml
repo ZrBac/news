@@ -47,6 +47,7 @@ jobs:
         env:
           SCOPE: ${{ inputs.scope }}
           MODE: ${{ inputs.mode }}
+          OUTING_PROFILE_READER: ${{ inputs.scope == 'outings' && secrets.OUTING_PROFILE_READER || '' }}
           FORCE_OUTINGS: ${{ inputs.force_outings && '--force-outings' || '' }}
           OPENAI_API_KEY: ${{ (inputs.scope == 'news-edit' || inputs.scope == 'outings') && secrets.OPENAI_API_KEY || '' }}
         run: python scripts/section_publication.py collect "$SCOPE" --mode "$MODE" $FORCE_OUTINGS

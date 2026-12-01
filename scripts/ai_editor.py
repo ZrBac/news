@@ -807,6 +807,8 @@ def trip_candidates(data, places, discoveries, now, profile=None):
     for place in places:
         if place.get('dynamic') and (place.get('sourceStatus') != 'verified' or not news.parse_date(place.get('verifiedAt')) or now-news.parse_date(place['verifiedAt']) > timedelta(days=7)):
             continue
+        if outing_catalog.needs_booking(place) and not outing_catalog.booking_current(place, now):
+            continue
         references = [link for link in place['links'] if 'uri.amap.com/' not in link['url']]
         recent = list(updates.get(place['id'], {}).get('items', []))
         recent += [a for a in discoveries if place['id'] in a.get('placeIds', [])]
@@ -825,6 +827,7 @@ def trip_candidates(data, places, discoveries, now, profile=None):
             'area': place['area'], 'type': place['group'], 'details': text[:650],
             **({'campingAccess': access} if access else {}),
             'reviewedOn': place['reviewedOn'], 'addedAt': place.get('addedAt'), 'verifiedAt': place.get('verifiedAt'), 'dynamic': place.get('dynamic', False), 'region': place_region(place['area'] + place['name']),
+            'openingEvidence': place.get('openingEvidence') or {}, 'needsBooking': outing_catalog.needs_booking(place),
             'sources': references[:2], 'news': [{'title': a['title'], 'url': a.get('originalUrl') or a['url'], 'publishedAt': a['publishedAt']} for a in recent[:2]],
             'setting': 'indoor' if place['group'] == 'rainy' else 'outdoor', 'discovery': False,
             'mapUrl': next((link['url'] for link in place['links'] if 'uri.amap.com/' in link['url']), ''), 'closed': closed})

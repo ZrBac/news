@@ -31,7 +31,7 @@ const base = process.env.NEWS_BASE_URL;
       const names = await caches.keys();
       for (const name of names) {
         const cache = await caches.open(name);
-        if ((await Promise.all(["local","housing","exchange"].map(s => cache.match("/__section__/" + s)))).every(Boolean)) return true;
+        if ((await Promise.all(["weekend","housing","exchange"].map(s => cache.match("/__section__/" + s)))).every(Boolean)) return true;
       }
       return false;
     });
@@ -59,6 +59,20 @@ const base = process.env.NEWS_BASE_URL;
     await page.locator("#exchange-rates").waitFor();
     assert.match(await page.locator("#section-progress").innerText(), /上次打开/);
     assert.deepEqual(errors, []);
+    const outingContext = await browser.newContext({serviceWorkers:"block"});
+    const outingPage = await outingContext.newPage(), outingReads = [];
+    outingPage.on("request", request => outingReads.push(new URL(request.url()).pathname));
+    await outingPage.goto(base + "/#tonight");
+    await outingPage.locator(".tonight-list h3").first().waitFor();
+    assert(outingReads.some(p => p.includes("/data/tonight.")));
+    assert(!outingReads.some(p => /reader\.json|\/data\/(?:weekend|local|library)\.|outings-data\./.test(p)));
+    await outingPage.locator('#outing-nav a[href="#local"]').click();
+    await outingPage.locator("#outing-recommendations h2, #outing-recommendations p").first().waitFor();
+    assert(!outingReads.some(p => /\/data\/library\.|outings-data\./.test(p)));
+    await outingPage.locator("#outing-library > summary").click();
+    await outingPage.waitForFunction(() => window.NewsPlaces && document.querySelector("#outing-library-count").textContent.includes("地点"));
+    assert(outingReads.some(p => p.includes("/data/library.")));
+    await outingContext.close();
     // One slow dependency must neither serialize the remaining downloads nor
     // expose the listing filters before their event handlers are installed.
     const cold = await browser.newContext({serviceWorkers:"block"});

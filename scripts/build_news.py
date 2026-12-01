@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import collect_news as news
 import news_trends
+import outing_catalog
 from site_config import site_origin, site_url
 
 
@@ -73,7 +74,7 @@ def build_guide_reader(output):
         (output / chapter['file'].lstrip('/')).write_text(
             json.dumps(body, ensure_ascii=False, separators=(',', ':')) + '\n')
     first = book['entries'][:12]
-    bootstrap = {**book, 'chapters': chapters, 'entries': first, 'totalEntries': len(book['entries'])}
+    bootstrap = {**book, 'chapters': chapters, 'entries': [{k:v for k,v in e.items() if k != 'body'} for e in first], 'totalEntries': len(book['entries'])}
     template = (output / 'guide/index.html').read_text()
     directory = ''.join(f'<a href="/guide/read/{chapter["id"]}/" data-read-chapter="{chapter["id"]}">'
                         f'{chapter["id"]}. {html_escape(chapter["title"])}</a>' for chapter in chapters)
@@ -182,7 +183,9 @@ def build_news_pages(data, output):
         source = article.get('sourceId', '')
         categories.setdefault(article['category'], set()).add(source)
         return [source, article['category'], day,
-                (article['title'] + ' ' + article.get('excerpt', '')).lower(), page]
+                (' '.join((article['title'], article.get('excerpt', ''),
+                           (article.get('newsDetail') or {}).get('summary', ''), article.get('sourceName', ''),
+                           article['title'].rsplit(' - ', 1)[-1] + ' · 热榜补充' if source == 'hot-discovery' and ' - ' in article['title'] else ''))).lower(), page]
     rows.extend(row(article, -1) for article in articles[:size])
     for category in dict.fromkeys(article['category'] for article in articles):
         pool = [article for article in articles[size:] if article['category'] == category]
@@ -209,6 +212,19 @@ def build_news_pages(data, output):
     lookup_path = write_lookup(rows)
     indexes = {category: write_lookup([row for row in rows if row[1] == category])
                for category in categories}
+    # Small dated indexes let a broad search render recent hits first. Earlier
+    # dates with few stories share a file; a day filter reads just its file.
+    periods, segment, days = [], [], {}
+    for item in rows:
+        days.setdefault(item[2], []).append(item)
+    for day in sorted(days, reverse=True):
+        daily = days[day]
+        if segment and len(segment) + len(daily) > 650:
+            periods.append({'start': segment[-1][2], 'end': segment[0][2], 'path': write_lookup(segment)})
+            segment = []
+        segment.extend(daily)
+    if segment:
+        periods.append({'start': segment[-1][2], 'end': segment[0][2], 'path': write_lookup(segment)})
     # Model releases are less frequent than general news. Include a compact
     # reading list so opening this section never scans the news archive.
     releases, seen = [], set()
@@ -323,7 +339,7 @@ def build_news_pages(data, output):
 
     # Keep latest.json compatible with installed readers. The current shell
     # opens one compact edition and adds only the section the reader visits.
-    reader = dict(latest)
+    reader = {**latest, 'archive': {**latest['archive'], 'periods': periods}}
     editorial = dict(reader.get('editorial') or {})
     sections = {
         'local': {k: reader.pop(k) for k in ('weekendArticles', 'weekendGuide', 'eveningWeather', 'placeUpdates') if k in reader},
@@ -340,6 +356,21 @@ def build_news_pages(data, output):
     # the editor remains in the collector export.
     research = sections['local']['editorial'].get('research', {})
     sections['local']['editorial']['research'] = {k:research[k] for k in ('searchedAt', 'status') if k in research}
+    local = sections['local']  # Combined packet for previously installed readers.
+    outing = local['editorial']
+    trip = outing.get('trip')
+    if trip and trip.get('alternatives'):
+        now = datetime.now(timezone.utc)
+        outing['trip'] = {**trip, 'alternatives': [p for p in trip['alternatives']
+            if not outing_catalog.needs_booking(p) or outing_catalog.booking_current(p, now)]}
+    sections['tonight'] = {'eveningWeather': local.get('eveningWeather', {}),
+                           'editorial': {k: outing[k] for k in ('tonight', 'tonightHome') if k in outing}}
+    sections['weekend'] = {'editorial': {k: outing[k] for k in ('trip', 'research') if k in outing}}
+    sections['library'] = {k: local[k] for k in ('weekendArticles', 'weekendGuide', 'placeUpdates') if k in local}
+    sections['library']['editorial'] = {'placeCatalog': outing.get('placeCatalog', {})}
+    local_ids = {a.get('sourceId') for a in local.get('weekendArticles', [])}
+    sections['library']['outingSources'] = [s for s in reader.get('sources', [])
+                                          if s.get('category') == 'local' or s.get('id') in local_ids]
     reader['editorial'] = editorial
     reader['sections'] = {}
     for name, section in sections.items():
@@ -392,6 +423,8 @@ def main():
     (output / f'assets/news/guide-book.{digest}.json').write_bytes(old_book)
     # New HTML always requests the matching assets, even with cached older releases.
     homepage = (output / 'index.html').read_text()
+    rule = '|'.join(place_data['rules'][k] for k in ('excluded', 'noise'))
+    homepage = homepage.replace('__OUTING_EXCLUSIONS__', html_escape(rule, quote=True))
     fragments = {}
     for group in ('hiking', 'cycling', 'rainy', 'camping'):
         token = '__' + group.upper() + '_PLACES__'
@@ -472,8 +505,10 @@ def main():
     homes_shell = list(dict.fromkeys([*news_shell, '/homes/',
         *re.findall(r'/assets/news/[\w.-]+\.[a-f0-9]{12}\.(?:json|js|css|svg)\b', pages['/homes/'])]))
     worker = worker.replace('__SHELL_FILES__', json.dumps(shell_files))
-    sections = {name: re.findall(r'<meta data-section-asset="' + name + r'" content="([^"]+)"', pages['/'])
-                for name in ('local', 'housing', 'exchange')}
+    sections = {}
+    for names, url in re.findall(r'<meta data-section-asset="([^"]+)" content="([^"]+)"', pages['/']):
+        for name in names.split():
+            sections.setdefault(name, []).append(url)
     worker = worker.replace('__SECTION_ASSETS__', json.dumps(sections))
     worker = worker.replace('__NEWS_SHELL__', json.dumps(news_shell))
     worker = worker.replace('__GAMES_SHELL__', json.dumps(game_shell))
@@ -515,7 +550,7 @@ def main():
         raise SystemExit('News timestamp must include a timezone')
     (output / 'data/status.json').write_text(json.dumps({
         'updatedAt': updated_at, 'newsCheckedAt': data.get('newsCheckedAt', updated_at),
-        'sections': {key: sections[key] for key in ('housing', 'exchange')},
+        'sections': sections,
         **({'siteRevision': os.environ['SITE_COMMIT']} if os.environ.get('SITE_COMMIT') else {})}) + '\n')
     items = ''.join(f'<item><title>{escape(a["title"])}</title><link>{escape(a["url"])}</link><guid>{escape(a["url"])}</guid><pubDate>{format_datetime(datetime.fromisoformat(a["publishedAt"].replace("Z", "+00:00")))}</pubDate><description>{escape(a["excerpt"])}</description></item>' for a in data['articles'][:50])
     (output / 'news.xml').write_text('<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>资讯</title><link>' + site_url('/') + '</link><description>综合热点与 AI 科技资讯。摘要来自原始资讯源。</description>' + items + '</channel></rss>')

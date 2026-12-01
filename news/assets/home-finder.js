@@ -196,6 +196,11 @@
     const failures = feed.sources.filter((s) => !s.ok && (focus === "all" || relevantSources.has(s.id))).length;
     $("#candidate-message").textContent =
       `${origin}检查于 ${date(feed.updatedAt)}${failures ? ` · ${failures} 个来源有页面未更新，保留上次结果` : ""} · 当前 ${items.length} 条`;
+    const listings = $("#housing-listings");
+    if (listings) {
+      listings.dataset.checkedLabel = "房源检查 " + date(feed.updatedAt);
+      if (location.hash.startsWith("#housing")) $("#result-count").textContent = listings.dataset.checkedLabel;
+    }
     const list = $("#candidate-list");
     const open = new Set([...list.querySelectorAll("[data-group][open]")].map(el => el.dataset.group));
     const details = new Set([...list.querySelectorAll(".candidate-details[open]")].map(el => el.closest("article").dataset.candidate));

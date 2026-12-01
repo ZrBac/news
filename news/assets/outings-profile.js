@@ -5,6 +5,14 @@
   const endpoint = () => document.querySelector('meta[name="news-refresh-endpoint"]')?.content || "";
   let state, syncJob = null, checkedAt = 0, message = "", retryTimer = null, failures = 0;
   const requests = new Set();
+  const deviceKey = "news-outing-device-v1:" + endpoint();
+  let device = "", needsDevice = false;
+  try { device = localStorage.getItem(deviceKey) || ""; } catch {}
+  function showDeviceForm() {
+    const panel = document.querySelector("#outing-device");
+    if (panel) panel.hidden = !needsDevice || !/^#(?:local|tonight)$/.test(location.hash);
+  }
+  window.addEventListener("news-route-change", showDeviceForm);
   try { state = JSON.parse(localStorage.getItem(key)); } catch (_) {}
   try { localStorage.removeItem("news-outing-connection-v1"); } catch (_) {}
   if (!state || !Array.isArray(state.records) || !Array.isArray(state.pending)) state = empty();
@@ -28,9 +36,10 @@
       profile.records = profile.records.slice(0, 300);
     }
   }
-  async function request(op, path = "/api/outings/profile", version, timeout = 15000) {
+  async function request(op, path = "/api/outings/profile", version, timeout = 15000, credential = device) {
     if (!endpoint()) throw new Error("unavailable");
     const url = new URL(path, endpoint()), controller = new AbortController();
+    if (url.origin !== new URL(endpoint(), location.href).origin) throw new Error("forbidden");
     if (Number.isSafeInteger(version) && version >= 0) url.searchParams.set("version", version);
     const deadline = Date.now() + timeout;
     let expire;
@@ -45,7 +54,14 @@
     try {
       const result = await Promise.race([stopped, (async () => {
         const response = await fetch(url.href, { method: op ? "POST" : "GET", cache: "no-store", signal: controller.signal,
-          ...(op ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(op) } : {}) });
+          redirect: "error", headers: {...(op ? {"Content-Type":"application/json"} : {}),
+            ...(credential ? {Authorization:"Bearer " + credential} : {})},
+          ...(op ? {body: JSON.stringify(op)} : {}) });
+        if (response.status === 401) {
+          needsDevice = true;
+          showDeviceForm();
+          throw new Error("device_required");
+        }
         if (!response.ok) throw new Error(({400:"invalid_record",413:"invalid_record",401:"forbidden",403:"forbidden",429:"busy",409:"journal_full"})[response.status] || "unavailable");
         const value = await response.json();
         if (path === "/api/outings/profile" && (value.schema !== 1 || !Array.isArray(value.records))) throw new Error("unavailable");
@@ -110,7 +126,7 @@
   }
   function sync(force) {
     if (syncJob) return syncJob;
-    if (!endpoint() || !navigator.onLine || (!force && Date.now() - checkedAt < 30000)) return Promise.resolve();
+    if (needsDevice || !endpoint() || !navigator.onLine || (!force && Date.now() - checkedAt < 30000)) return Promise.resolve();
     window.TonightJournal?.sync(force);
     clearTimeout(retryTimer);
     checkedAt = Date.now();
@@ -146,11 +162,31 @@
       } catch (error) {
         problem = error;
         const reason = {network:"暂时连不上同步服务",timeout:"同步连接超时",busy:"同步请求较多",forbidden:"当前入口未获同步服务允许"}[error.message] || "同步服务暂时不可用";
-        message = `${reason}，内容已保存在本机。${error.message === "forbidden" ? "请从网站的正式入口打开。" : "稍后会自动重试。"}`;
+        message = error.message === "device_required" ? "本机记录已保留，验证此设备后自动同步。" : `${reason}，内容已保存在本机。${error.message === "forbidden" ? "请从网站的正式入口打开。" : "稍后会自动重试。"}`;
       } finally { checkedAt = Date.now(); changed(); retryLater(problem); }
     })().finally(() => { syncJob = null; });
     return syncJob;
   }
+  document.querySelector("#outing-device-form")?.addEventListener("submit", async event => {
+    event.preventDefault();
+    const form = event.currentTarget, input = form.elements.deviceCode;
+    const code = input.value.trim(), status = document.querySelector("#outing-device-status");
+    if (!/^[A-Za-z0-9_-]{32,100}$/.test(code)) { status.textContent = "请粘贴完整的设备码。"; return; }
+    const button = form.querySelector("button");
+    button.disabled = true;
+    try {
+      await request(undefined, "/api/outings/profile", undefined, 15000, code);
+      device = code;
+      try { localStorage.setItem(deviceKey, code); } catch { status.textContent = "浏览器仅允许本次验证。"; }
+      input.value = "";
+      if (syncJob) await syncJob;
+      needsDevice = false;
+      showDeviceForm();
+      await sync(true);
+    } catch (error) {
+      status.textContent = error.message === "device_required" ? "设备码未通过，请重新核对。" : "暂时无法连接，可以稍后重试。";
+    } finally { button.disabled = false; }
+  });
   function update(op) {
     apply(state, op);
     state.pending = state.pending.filter(p => ["settings", "suggestion"].includes(op.action) ? p.action !== op.action : p.id !== op.id);
@@ -161,7 +197,7 @@
   window.OutingProfile = {
     snapshot: () => state,
     status: () => message || "打开后自动同步，离线时先保存在本机。",
-    connected: () => !!endpoint(), update, sync,
+    connected: () => !!endpoint() && !needsDevice, update, sync,
     journalRequest: (op, version) => request(op, "/api/outings/journal", version),
     excludes: p => state.records.some(r => ["visited", "dismiss"].includes(r.status) && r.id === p.id),
     mark: (p, status) => {

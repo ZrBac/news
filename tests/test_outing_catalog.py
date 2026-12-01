@@ -18,6 +18,18 @@ class LivingCatalogTests(unittest.TestCase):
                    'group':'rainy','url':'https://hznews.hangzhou.com.cn/example','conditions':['营业与课程请向店员确认。']}
         self.body='\n'.join([self.item['name'],self.item['area'],self.item['description'],*self.item['conditions']])
         self.trusted=lambda url:url.startswith('https://hznews.hangzhou.com.cn/')
+    def test_booking_needs_current_access_evidence(self):
+        url = 'https://tidenews.com.cn/news.html?id=1'
+        name = '木工工坊'
+        stale = catalog.opening_evidence('发布时间：2025-06-03 ' + name + '可以预约', url, name, self.now)
+        self.assertFalse(stale)
+        self.assertTrue(catalog.needs_booking({'group':'rainy','name':name}))
+        self.assertFalse(catalog.needs_booking({'group':'hiking','name':'古道','paragraphs':[{'text':'附近寺院可预约'}]}))
+        today = self.now.date().isoformat()
+        proof = catalog.opening_evidence('发布时间：'+today+' '+name+'每周末开放，可以预约', url, name, self.now)
+        self.assertTrue(catalog.booking_current({'openingEvidence':proof}, self.now))
+        self.assertFalse(catalog.booking_current({'openingEvidence':proof}, self.now+timedelta(days=8)))
+
     def validate(self,item=None,body=None,base=()):
         return catalog.validate(item or self.item,body or self.body,{self.item['url']},base,self.now,self.trusted)
     def test_only_proved_places_are_added_and_existing_places_are_not_renamed_as_new(self):

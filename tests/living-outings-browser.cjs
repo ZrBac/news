@@ -27,6 +27,7 @@ const base=process.env.NEWS_BASE_URL || 'http://127.0.0.1:8767';
     {...pick,id:"camp",name:"条件待核实的营地",type:"camping"});
   data.eveningWeather={updatedAt:'2026-11-06T11:00:00Z',hours:[19,20,21,22].map(h=>({time:`2026-11-06T${h}:00`,rainProbability:5,rainMm:0,windKmh:5,code:1}))};
   data.weekendArticles=[{id:'museum',title:'杭州博物馆新展',url:'https://example.com/museum',category:'local',sourceId:'web-discovery',publishedAt:'2026-11-06T01:00:00Z',outing:{type:'culture'}},{id:'market',title:'杭州周末手作市集',url:'https://example.com/market',category:'local',sourceId:'web-discovery',publishedAt:'2026-11-06T02:00:00Z',outing:{type:'market',start:'2026-11-07',end:'2026-11-08'}}];
+  await page.route("**/data/status.json*", r => r.fulfill({json:{}}));
   await page.route('**/data/reader.json*',r=>r.fulfill({json:data}));
   await page.goto(base+'/#local');await page.evaluate(()=>window.newsInitialLoad);
   assert.equal(await page.locator('.trip-backups').count(),0);

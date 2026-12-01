@@ -10,6 +10,7 @@
         indexes: new Map(),
         read: new Set(),
         pending: new Map(),
+        matchCache: new WeakMap(),
       });
     return sessions.get(data);
   };
@@ -57,12 +58,17 @@
     }
     return "all";
   }
-  async function index(data, request, fresh = false, key = "all") {
+  function periodsFor(data, criteria) {
+    if (!criteria.query || !data.archive.periods?.length ||
+        (!criteria.date && indexKey(data, criteria) !== "all")) return null;
+    return data.archive.periods.filter(p => !criteria.date || (p.start <= criteria.date && criteria.date <= p.end));
+  }
+  async function index(data, request, fresh = false, key = "all", path) {
     const state = session(data);
     if (state.indexes.has(key)) return state.indexes.get(key);
     if (state.pending.has(key)) return state.pending.get(key);
     const pending = read(
-      (data.archive.indexes || {})[key] || data.archive.lookup,
+      path || (data.archive.indexes || {})[key] || data.archive.lookup,
       request,
       (value) =>
         value?.schema === 1 &&
@@ -95,9 +101,7 @@
     state.pending.set(key, pending);
     return pending;
   }
-  function matches(data, criteria) {
-    const indexes = session(data).indexes;
-    const value = indexes.get(indexKey(data, criteria)) || indexes.get("all");
+  function matches(data, criteria, value) {
     if (!value) return null;
     const key = JSON.stringify([
       criteria.filter,
@@ -106,8 +110,8 @@
       criteria.query,
     ]);
     const state = session(data);
-    if (state.matchCache?.key === key && state.matchCache.value === value)
-      return state.matchCache.rows;
+    const cached = state.matchCache.get(value);
+    if (cached?.key === key) return cached.rows;
     const words = criteria.query.toLowerCase().split(/\s+/).filter(Boolean);
     const names = new Map(
       data.sources.map((source) => [
@@ -125,7 +129,7 @@
           (text + " " + (names.get(source) || "")).includes(word),
         ),
     );
-    state.matchCache = { key, value, rows };
+    state.matchCache.set(value, { key, rows });
     return rows;
   }
   function remaining(data, criteria) {
@@ -144,7 +148,19 @@
         )
         .sort((a, b) => b.newest.localeCompare(a.newest))
         .map((shard) => shard.page);
-    const rows = matches(data, criteria);
+    const indexes = session(data).indexes;
+    const periods = periodsFor(data, criteria);
+    if (periods) {
+      const pages = new Set();
+      for (const period of periods) {
+        const value = indexes.get(period.path);
+        if (!value) return pages.size ? [...pages] : null;
+        for (const row of matches(data, criteria, value))
+          if (row[4] >= 0 && !loaded.has(row[4])) pages.add(row[4]);
+      }
+      return [...pages];
+    }
+    const rows = matches(data, criteria, indexes.get(indexKey(data, criteria)) || indexes.get("all"));
     if (!rows) return null;
     return [
       ...new Set(
@@ -168,6 +184,9 @@
                 Array.isArray(sources) &&
                 sources.every((source) => typeof source === "string"),
             ))) &&
+        (!archive.periods || (Array.isArray(archive.periods) && archive.periods.length <= 90 &&
+          archive.periods.every(p => p && /^\d{4}-\d{2}-\d{2}$/.test(p.start) &&
+            /^\d{4}-\d{2}-\d{2}$/.test(p.end) && p.start <= p.end && indexPath.test(p.path)))) &&
         (!archive.indexes ||
           (typeof archive.indexes === "object" &&
             !Array.isArray(archive.indexes) &&
@@ -191,10 +210,23 @@
       );
     },
     async prepare(data, criteria, request, fresh) {
-      if (criteria.query || !data.archive.shards)
+      const periods = periodsFor(data, criteria);
+      if (periods) {
+        const next = periods.find(p => !session(data).indexes.has(p.path));
+        if (next && remaining(data, criteria) === null)
+          await index(data, request, fresh, next.path, next.path);
+      } else if (criteria.query || !data.archive.shards)
         await index(data, request, fresh, indexKey(data, criteria));
     },
     newestRemaining(data, criteria) {
+      const periods = periodsFor(data, criteria);
+      if (periods) {
+        const next = periods.find(p => !session(data).indexes.has(p.path));
+        const unloaded = remaining(data, criteria) || [];
+        const dates = unloaded.map(i => data.archive.shards[i].newest);
+        if (next) dates.push(new Date(next.end + "T23:59:59+08:00").toISOString());
+        return dates.sort().pop() || null;
+      }
       if (criteria.query || !data.archive.shards) return null;
       const page = remaining(data, criteria)[0];
       return page === undefined ? null : data.archive.shards[page].newest;
@@ -223,6 +255,7 @@
         const cache = await caches.open(cacheName);
         const keep = new Set([
           data.archive.lookup,
+          ...(data.archive.periods || []).map(p => p.path),
           ...Object.values(data.archive.indexes || {}),
           ...(data.archive.shards
             ? data.archive.shards.map((shard) => shard.path)

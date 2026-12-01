@@ -481,6 +481,21 @@ class FeedTests(unittest.TestCase):
 
 
 class BuildTests(unittest.TestCase):
+    def test_dated_search_index_contains_the_displayed_summary_of_an_archived_story(self):
+        import build_news
+        articles = [{'id': str(i), 'title':'新闻'+str(i), 'category':'general',
+                     'publishedAt':'2026-12-01T08:00:00Z','sourceId':'paper'} for i in range(151)]
+        articles[-1].update(publishedAt='2026-11-29T03:00:00Z', newsDetail={'summary':'仅在要点中出现的词'})
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            build_news.build_news_pages({'articles':articles}, root)
+            archive = json.loads((root/'data/reader.json').read_text())['archive']
+            period = next(p for p in archive['periods'] if p['start'] <= '2026-11-29' <= p['end'])
+            index = json.loads((root/period['path'].lstrip('/')).read_text())
+            hit, = [r for r in index['rows'] if '仅在要点中出现的词' in r[3]]
+            self.assertEqual(hit[2], '2026-11-29')
+            self.assertNotEqual(hit[4], -1)
+
     def test_housing_packet_is_independent_deduplicated_and_small(self):
         spec = importlib.util.spec_from_file_location('builder', ROOT / 'scripts/build_news.py')
         builder = importlib.util.module_from_spec(spec)
@@ -615,7 +630,7 @@ class BuildTests(unittest.TestCase):
                                  ['https://news.example.com/', 'https://news.example.com/games/', 'https://news.example.com/guide/'])
                 status = json.loads((output / 'data/status.json').read_text())
                 reader = json.loads((output / 'data/reader.json').read_text())
-                self.assertEqual(status.pop('sections'), {k: reader['sections'][k] for k in ('housing', 'exchange')})
+                self.assertEqual(status.pop('sections'), reader['sections'])
                 self.assertEqual(status,
                                  {'updatedAt': '2026-09-24T06:00:00Z', 'newsCheckedAt': '2026-09-24T06:00:00Z'})
                 manifest = json.loads((output / 'manifest.webmanifest').read_text())

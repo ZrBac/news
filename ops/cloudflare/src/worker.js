@@ -61,6 +61,16 @@ function coordinator(env) {
   return env.COORDINATOR.get(env.COORDINATOR.idFromName("news"));
 }
 
+async function recordAccess(request, env, profile) {
+  const token = /^Bearer ([A-Za-z0-9_-]{32,100})$/.exec(request.headers.get("Authorization") || "")?.[1];
+  if (!token) return false;
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+  const hash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2,"0")).join("");
+  const devices = (env.OUTING_DEVICE_HASHES || "").split(",").map(s => s.trim());
+  return devices.includes(hash) ||
+    (profile && request.method === "GET" && hash === env.OUTING_READER_HASH);
+}
+
 export default {
   async fetch(request, env) {
     const origins = siteOrigins(env);
@@ -137,7 +147,7 @@ export default {
     const outingRoute = {"/api/outings/profile":"/outing-profile", "/api/outings/journal":"/outing-journal"}[pathname];
     const journalVersion = pathname === "/api/outings/journal" && /^\?version=\d{1,15}$/.test(search);
     // These are shared website records, intentionally without visitor identity.
-    // Origin checks and limits constrain browser calls; they are not authentication.
+    // The publishing credential only reads recommendation preferences.
     if (outingRoute && (!search || journalVersion)) {
       if (origin && !origins.has(origin)) return reply({ status: "forbidden" }, 403);
       if (request.method === "OPTIONS" && origins.has(origin)) return reply({ status: "ok" });
@@ -146,6 +156,8 @@ export default {
       try {
         const { success } = await env.REQUEST_LIMITER.limit({ key: "outings:" + (request.headers.get("CF-Connecting-IP") || "build") });
         if (!success) return reply({ status: "busy" }, 429);
+        if (!await recordAccess(request, env, pathname === "/api/outings/profile"))
+          return reply({status:"device_required"}, 401);
         let body;
         try { body = request.method === "POST" ? await boundedText(request, 32768) : undefined; }
         catch { return reply({status:"invalid_request"}, 413); }

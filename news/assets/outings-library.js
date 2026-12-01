@@ -3,7 +3,8 @@
   'use strict';
   const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const rules = window.NewsPlaces?.rules || {};
-  const excluded = new RegExp([rules.excluded,rules.noise].filter(Boolean).join('|') || '(?!)','i');
+  const excluded = new RegExp(document.querySelector('meta[name="outing-exclusions"]')?.content ||
+    [rules.excluded,rules.noise].filter(Boolean).join('|') || '(?!)','i');
   let current = [], lastSignature = '';
   function safe(value) { try { const u = new URL(value); return u.protocol === 'https:' && !u.username && !u.password ? u.href : ''; } catch (_) { return ''; } }
   function newlyAdded(place, now = Date.now()) {

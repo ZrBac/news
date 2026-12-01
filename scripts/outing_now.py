@@ -6,6 +6,7 @@ from urllib.parse import urlsplit
 
 def public_context(data, places, tonight, verified=None):
     from ai_editor import place_region
+    import outing_catalog
 
     def clean(value, size=700):
         return str(value or '').strip()[:size]
@@ -39,6 +40,8 @@ def public_context(data, places, tonight, verified=None):
     closed = {p['id'] for p in verified or [] if p.get('closed')}
     for item in places.get('places', []) + editorial.get('placeCatalog', {}).get('places', []):
         if item.get('sourceStatus', 'verified') != 'verified' or 'place:' + item['id'] in closed:
+            continue
+        if outing_catalog.needs_booking(item) and not outing_catalog.booking_current(item, datetime.now(timezone.utc)):
             continue
         group = item.get('group')
         sources = links(item.get('links', []))

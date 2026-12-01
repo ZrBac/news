@@ -33,6 +33,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     fresh.updatedAt = fresh.editorial.trip.updatedAt = "2026-11-06T11:30:00Z";
     fresh.editorial.trip.alternatives[0].name = "周末木工体验";
     let mode = "busy", published = false;
+    await context.route("**/data/status.json*", r => r.fulfill({json:{}}));
     await context.route("**/data/reader.json*", r => r.fulfill({json:published ? fresh : packet}));
     await context.route("**/api/news-refresh**", async route => {
       if (mode === "unavailable") return route.abort();
@@ -83,6 +84,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     const secondContext = await browser.newContext({serviceWorkers:"block"});
     await secondContext.route("**/api/outings/profile",profileRoute);
     await secondContext.route("**/api/outings/journal*", r => r.fulfill({json:{schema:1,version:0,records:[]}}));
+    await secondContext.route("**/data/status.json*", r => r.fulfill({json:{}}));
     await secondContext.route("**/data/reader.json*", r => r.fulfill({json:packet}));
     const second = await secondContext.newPage();
     await second.goto(base+"/#local");

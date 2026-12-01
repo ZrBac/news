@@ -32,6 +32,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8766";
         {...event,id:"event:already-started",startTime:"19:00",name:"已开始的活动"},
         {...event,id:"event:stale",verifiedAt:"2026-11-01T00:00:00Z",name:"过期来源"},
         {...event,id:"event:bad-link",sources:[{url:"javascript:alert(1)"}],name:"无有效来源"}]}};
+    await page.route("**/data/status.json*", r => r.fulfill({json:{}}));
     await page.route("**/data/reader.json*", route => route.fulfill({json:packet}));
     await page.goto(base + "/#tonight");
     await page.evaluate(() => window.newsInitialLoad);

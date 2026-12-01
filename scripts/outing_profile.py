@@ -1,5 +1,6 @@
 """Shared outing preferences; keep raw records out of news snapshots and AI caches."""
 import json
+import os
 import re
 import urllib.request
 from datetime import datetime, timedelta, timezone
@@ -42,11 +43,17 @@ def suggestion_applies(profile, start, end):
     return not dates or any(str(start) <= day <= str(end) for day in dates)
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 def load():
     try:
         request = urllib.request.Request(ENDPOINT, headers={
-            'User-Agent': 'ZrBacNews/1.0'})
-        with urllib.request.urlopen(request, timeout=10) as response:
+            'User-Agent': 'ZrBacNews/1.0',
+            **({'Authorization': 'Bearer ' + os.environ['OUTING_PROFILE_READER']} if os.environ.get('OUTING_PROFILE_READER') else {})})
+        with urllib.request.build_opener(NoRedirect()).open(request, timeout=10) as response:
             result = json.loads(response.read(100_000))
         if result.get('schema') != 1 or not isinstance(result.get('records'), list):
             raise ValueError('invalid_profile')

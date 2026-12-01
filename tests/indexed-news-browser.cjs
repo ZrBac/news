@@ -85,7 +85,8 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8769";
     await page.waitForFunction(
       () => document.querySelector("#result-count").textContent === "0 条资讯",
     );
-    assert.equal(indexReads, 1);
+    const edition = await (await page.request.get(base + "/data/reader.json")).json();
+    assert.equal(indexReads, edition.archive.periods.length);
     assert.equal(
       pageReads,
       0,

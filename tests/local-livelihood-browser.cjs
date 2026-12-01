@@ -206,8 +206,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
         await page.locator('.saved-link').click();
         assert((await page.locator('.article h3').allTextContents()).includes(target.title));
       }
-      // Category buttons intentionally filter saved articles while in Favorites.
-      // Return to news before opening a news section or the separate outings.
+      // Use the global news entrance before opening another section.
       await page.locator(".brand").click();
       await page
         .locator(

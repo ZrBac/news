@@ -162,6 +162,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     ];
     // Keep the fixture's coverage metadata aligned with its frozen clock.
     latest.briefDays = ["2026-10-23"];
+    await page.route("**/data/status.json*", r => r.fulfill({json:{}}));
     await page.route("**/data/reader.json*", (route) =>
       route.fulfill({ json: latest }),
     );
@@ -427,6 +428,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
       await page.locator('[data-article-id="weekend-camping"]').count(),
       1,
     );
+    await page.locator('#saved-navigation a').click();
     await page.locator('[data-view="brief"]').click();
     assert(await page.locator("#outing-places").isHidden());
     assert(await page.locator("#outing-news-heading").isHidden());

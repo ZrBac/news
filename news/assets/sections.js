@@ -9,6 +9,8 @@
   const stale = new WeakMap();
   const keys = {
     local: ["weekendArticles", "weekendGuide", "eveningWeather", "placeUpdates", "editorial"],
+    tonight: ["eveningWeather", "editorial"], weekend: ["editorial"],
+    library: ["weekendArticles", "weekendGuide", "placeUpdates", "editorial", "outingSources"],
     housing: ["housingArticles", "housingPrices", "housingSources"], exchange: ["exchangeRates"]
   };
   function asset(url) {
@@ -26,7 +28,7 @@
     return assets.get(url);
   }
   async function scripts(view) {
-    const urls = [...document.querySelectorAll('meta[data-section-asset="' + view + '"]')].map(meta => meta.content);
+    const urls = [...document.querySelectorAll('meta[data-section-asset~="' + view + '"]')].map(meta => meta.content);
     // Fetch the selected section together on high-latency connections. Execute
     // scripts in dependency order so a partial failure remains retryable.
     for (const url of urls.slice(1)) {
@@ -92,6 +94,7 @@
         if (section) for (const key of keys[view]) {
           if (!(key in section)) continue;
           if (key === "editorial") data.editorial = {...data.editorial, ...section.editorial};
+          else if (key === "outingSources" && data.toolOnly) data.sources = section[key];
           else data[key] = section[key];
         }
         jobs.set(view, null);

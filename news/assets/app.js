@@ -408,11 +408,15 @@
         return { node, home, target: $(target) };
       });
     }
-    for (const { node, home, target } of outingControlHomes) {
-      const fold = [".source-select", "#date-trigger", "#date-panel", ".reading-options", "#view-note"].some(s => node.matches(s));
-      const move = local || compact && fold;
-      if (move && node.parentNode !== target) target.insertBefore(node, target.id === "outing-filters" ? $("#outing-filter-reset") : null);
-      else if (!move && node.previousSibling !== home) home.after(node);
+    const layout = local ? "outing" : compact ? "compact" : "desktop";
+    if (outingControlHomes.layout !== layout) {
+      for (const { node, home, target } of outingControlHomes) {
+        const fold = [".source-select", "#date-trigger", "#date-panel", ".reading-options", "#view-note"].some(s => node.matches(s));
+        const move = local || compact && fold;
+        if (move && node.parentNode !== target) target.insertBefore(node, target.id === "outing-filters" ? $("#outing-filter-reset") : null);
+        else if (!move && node.previousSibling !== home) home.after(node);
+      }
+      outingControlHomes.layout = layout;
     }
     $("#outing-catalog-heading").hidden = !local;
     $("#outing-load-status").hidden = !local || $("#load-notice").hidden;
@@ -1054,7 +1058,7 @@
           kind === "new" &&
           new URL(record.url).hostname === "www.haofangdp.com" &&
           status?.usingFallback;
-        return `<section class="price-card"><h2>${label}<span>${escape(record.metric)}</span></h2>
+        return `<section class="price-card"><h2>${label}<span>${kind === "new" ? escape(record.periodEnd.slice(5).replace("-", "/")) + " 当周" : escape(record.periodEnd.slice(0, 7).replace("-", " 年 ")) + " 月"}${escape(record.metric)}${stale ? " · 历史参考" : ""}</span></h2>
         <p class="price-value">${escape(record.price.toLocaleString("zh-CN"))}<small>元/㎡</small></p>
         <p class="price-period">统计期 ${escape(record.periodStart)} 至 ${escape(record.periodEnd)}</p>
         <p>${escape(record.scope)}</p>
@@ -1095,6 +1099,20 @@
   window.addEventListener("resize", revealCategory);
   compactScreen.addListener(() => renderOutingLayout());
   let pendingView;
+  let currentLibraryJob;
+  function watchLibrary(job, data) {
+    if (!job || job === currentLibraryJob) return;
+    currentLibraryJob = job;
+    const status = $("#outing-library-status");
+    status.textContent = "正在读取地点与活动…";
+    job.then(() => {
+      if (state.data === data && state.view === "local") { status.textContent = ""; render(); }
+    }, () => {
+      if (state.data === data && state.view === "local") status.innerHTML = '地点库暂未加载。<button class="text-button" data-retry-library>重试</button>';
+    }).finally(() => { if (currentLibraryJob === job) currentLibraryJob = null; });
+  }
+  $("#outing-library").addEventListener("toggle", () => { if (state.view === "local") render(); });
+  $("#outing-library").addEventListener("click", e => { if (e.target.closest("[data-retry-library]")) render(); });
   function render() {
     const titles = {
       all: "最新资讯",
@@ -1118,11 +1136,20 @@
       ? state.outingMode === "tonight" ? "今晚做点什么" : "周末去处"
       : titles[state.view] || titles.all) + " · 资讯";
     const outings = state.view === "local";
-    $(".filter-tabs").hidden = outings;
-    $(".sidebar").hidden = outings || toolView();
-    $(".main-layout").classList.toggle("tool-view", toolView());
+    const savedView = state.view === "saved";
+    $(".filter-tabs").hidden = outings || savedView;
+    $("#saved-navigation").hidden = !savedView;
+    if (savedView) {
+      const select = $("#saved-category");
+      const categories = new Set([...state.saved.values()].map(article => article.category));
+      if (!categories.has(state.filter)) state.filter = "all";
+      select.replaceChildren(new Option("全部收藏", "all"), ...[...categories].map(key => new Option(titles[key] || key, key)));
+      select.value = state.filter;
+    }
+    $(".sidebar").hidden = outings || toolView() || savedView;
+    $(".main-layout").classList.toggle("tool-view", toolView() || savedView);
     $(".main-layout").classList.toggle("outings-view", outings);
-    $(".update-bar").hidden = outings;
+    $(".update-bar").hidden = outings || state.view === "housing";
     $("#outing-news-panel").hidden = !outings;
     renderOutingLayout();
     $("#outing-nav").hidden = !outings;
@@ -1135,13 +1162,18 @@
     const data = state.data, view = state.view;
     const housing = view === "housing", marketOpen = housing && $("#housing-market-panel").open;
     const housingAssets = housing && window.NewsSections.assetsFor("housing");
-    const preparing = housingAssets || ((!housing || marketOpen) && window.NewsSections.prepare(view, data, requestJSON));
+    const split = outings && hasOutingPackets(data);
+    const section = split ? state.outingMode : view;
+    const libraryOpen = split && state.outingMode === "weekend" && $("#outing-library").open;
+    const preparing = housingAssets || ((!housing || marketOpen) && window.NewsSections.prepare(section, data, requestJSON));
+    const libraryJob = libraryOpen && window.NewsSections.prepare("library", data, requestJSON);
+    watchLibrary(libraryJob, data);
     $("#housing-market-panel").hidden = $("#housing-listings").hidden = !housing || !!housingAssets;
     const progress = $("#section-progress");
     if (marketOpen && !housingAssets) {
       if (progress.parentNode !== $("#housing-market-panel")) $("#housing-prices").before(progress);
     } else if (progress.parentNode === $("#housing-market-panel")) $("#outing-nav").after(progress);
-    const staleSection = (!housing || marketOpen) && window.NewsSections.isStale(view, data);
+    const staleSection = (!housing || marketOpen) && window.NewsSections.isStale(section, data);
     progress.hidden = !preparing && !staleSection;
     if (staleSection) progress.textContent = "当前离线，显示上次打开此栏目的资料。";
     $("#outing-records").hidden = !outings || !!preparing;
@@ -1172,7 +1204,11 @@
       return;
     }
     pendingView = null;
-    if (outings && !data) return;
+    if (outings && !data) {
+      progress.hidden = false;
+      progress.textContent = state.outingMode === "tonight" ? "正在读取今晚安排…" : "正在读取本周推荐…";
+      return;
+    }
     window.NewsTonight?.render(state.data || {}, state, formatTime);
     $$("[data-view]").forEach((el) => {
       const active =
@@ -1244,18 +1280,19 @@
       ? state.date.slice(5).replace("-", "/")
       : "日期";
     if (!state.data) return;
-    renderSourceFilter();
+    if (!split || (libraryOpen && !libraryJob)) renderSourceFilter();
     renderHousingPrices();
     renderExchangeRates();
-    const referenceCount = renderWeekendTools();
+    const showLibrary = !split || (libraryOpen && !libraryJob);
+    const referenceCount = showLibrary ? renderWeekendTools() : 0;
     if (outings) {
-      $("#outing-library-count").textContent = `${window.OutingLibrary.places().length} 个地点`;
+      $("#outing-library-count").textContent = showLibrary ? window.OutingLibrary.places().length + " 个地点" : "";
       renderOutingSuggestion();
     }
     window.NewsEditorial?.render?.(state.data, state, formatTime);
     window.NewsEditorial?.renderRecords?.(state.data, state, formatTime);
     if (outings && (state.query || state.source !== "all" || state.date || state.outingType !== "all")) $("#outing-news-panel").open = true;
-    const articles = matchingArticles();
+    const articles = outings && !showLibrary ? [] : matchingArticles();
     $("#outing-news-count").textContent = `${articles.length} 条消息 · 按发布时间`;
     const partial =
       hasArchive() &&
@@ -1267,7 +1304,7 @@
         ? `已加载 ${articles.length} 条资讯`
         : `${articles.length} 条资讯`;
     if (state.view === "housing")
-      $("#result-count").textContent = "挂牌变化";
+      $("#result-count").textContent = $("#housing-listings").dataset.checkedLabel || "正在读取房源";
     if (state.view === "exchange")
       $("#result-count").textContent = "美元 · 日元 · 泰铢";
     if (state.view === "local")
@@ -1326,7 +1363,7 @@
   function navigate(hash, scroll = false, filters = null) {
     savePosition();
     if (hash !== location.hash) history.pushState({newsEntry:entryId()}, "", hash);
-    route(scroll, null, filters);
+    return route(scroll, null, filters);
   }
   function route(scroll = false, restored = null, filters = null, initial = false) {
     const ticket = ++navigation;
@@ -1943,7 +1980,7 @@
       el.classList.toggle("selected", Number(el.dataset.fxPoint) === index),
     );
   });
-  document.addEventListener("click", (e) => {
+  document.addEventListener("click", async (e) => {
     const tonightOpen=e.target.closest('[data-tonight-open]');
     if(tonightOpen) {navigate('#tonight');window.NewsTonight.reveal(tonightOpen.dataset.tonightOpen);return;}
     const saveOuting = e.target.closest("[data-outing-story]");
@@ -1993,8 +2030,15 @@
     }
     const tripPlace = e.target.closest("[data-trip-place]");
     if (tripPlace) {
-      if(state.outingMode === "tonight") {navigate("#local");}
+      if (state.outingMode === "tonight") await navigate("#local");
       $("#outing-library").open = true;
+      if (hasOutingPackets(state.data)) {
+        const edition = state.data;
+        try { await window.NewsSections.prepare("library", edition, requestJSON); }
+        catch { render(); return; }
+        if (state.data !== edition || state.view !== "local") return;
+        render();
+      }
       const card = $$("[data-place-id]").find(
         (place) => place.dataset.placeId === tripPlace.dataset.tripPlace,
       );
@@ -2071,16 +2115,10 @@
     const filter = e.target.closest("[data-filter]");
     if (filter) {
       const next = filter.dataset.filter;
-      if (state.view === "saved" && !["housing", "exchange"].includes(next)) {
-        state.filter = next;
-        state.limit = pageSize();
-        render();
-      } else {
-        const keep = !["brief", "local", "saved", "exchange", "housing"].includes(state.view) &&
-          !["exchange", "housing"].includes(next);
-        navigate("#" + next, false, keep ? {query:state.query, source:state.source,
-          date:state.date, dateOpen:!$("#date-panel").hidden} : null);
-      }
+      const keep = !["brief", "local", "saved", "exchange", "housing"].includes(state.view) &&
+        !["exchange", "housing"].includes(next);
+      navigate("#" + next, false, keep ? {query:state.query, source:state.source,
+        date:state.date, dateOpen:!$("#date-panel").hidden} : null);
       return;
     }
     const save = e.target.closest("[data-save]");
@@ -2486,7 +2524,7 @@
           4000,
         );
         if (version.updatedAt === state.data.updatedAt &&
-            (!version.sections || ["exchange", "housing"].every(view => version.sections[view] === state.data.sections?.[view])))
+            (!version.sections || Object.keys(version.sections).every(view => version.sections[view] === state.data.sections?.[view])))
           return state.data;
       } catch {
         // A missing or unavailable status file must not prevent a data refresh.
@@ -2513,7 +2551,9 @@
     render();
     ensureArticles();
   }
-  const toolView = () => ["exchange", "housing"].includes(state.view);
+  const toolView = () => ["exchange", "housing", "local"].includes(state.view);
+  const hasOutingPackets = data => ["tonight", "weekend", "library"].every(
+    name => window.NewsSections.validPath(name, data?.sections?.[name]));
   const manifestKey = "news-tool-edition-v1";
   function toolManifest(data) {
     return Number.isFinite(Date.parse(data?.updatedAt)) &&
@@ -2526,9 +2566,10 @@
   let toolJob, readerJob;
   async function loadTools() {
     function use(meta) {
-      if (!toolView() || state.data && !state.data.toolOnly || !toolManifest(meta)) return false;
+      if (!toolView() || state.data && !state.data.toolOnly || !toolManifest(meta) ||
+          state.view === "local" && !hasOutingPackets(meta)) return false;
       if (state.data?.updatedAt !== meta.updatedAt ||
-          ["housing", "exchange"].some(view => state.data?.sections?.[view] !== meta.sections[view]))
+          Object.keys(meta.sections).some(view => state.data?.sections?.[view] !== meta.sections[view]))
         showData({...meta, toolOnly: true, articles: [], sources: []}, false);
       else render();
       return true;
@@ -2541,7 +2582,7 @@
     try {
       const meta = await requestJSON("/data/status.json", {cache: "no-cache"}, 6000);
       // A previously installed edition may still serve the original status format.
-      if (!meta.sections) return load({reader:true});
+      if (!meta.sections || (state.view === "local" && !hasOutingPackets(meta))) return load({reader:true});
       if (!toolManifest(meta)) throw new Error("Invalid tool edition");
       saveManifest(meta);
       use(meta);
@@ -2549,8 +2590,9 @@
       return true;
     } catch {
       if (toolView()) {
-        $("#load-notice").innerHTML = '暂未取得最新栏目资料。<button class="text-button" data-retry>重新连接</button>';
-        $("#load-notice").hidden = false;
+        const status = state.view === "exchange" ? $("#load-notice") : $("#section-progress");
+        status.innerHTML = '暂未取得最新栏目资料。<button class="text-button" data-retry>重新连接</button>';
+        status.hidden = false;
       }
       return false;
     }
@@ -2767,7 +2809,7 @@
         }
         if (result.status === "ready" || newsPublished || outings && (result.status === "failed" || first && resume)) {
           const data = await fetchData(false, outings);
-          if (outings) await window.NewsSections.prepare("local", data, requestJSON);
+          if (outings) await window.NewsSections.prepare(hasOutingPackets(data) ? "weekend" : "local", data, requestJSON);
           if (outings && finishOutingRefresh(data, outingRefreshJob)) return;
           if (Date.parse(data.updatedAt) > baseline && (!newsPublished || Date.parse(data.newsCheckedAt) > baseline)) {
             showData(data);
@@ -2816,6 +2858,11 @@
     }
   }
   $("#housing-market-panel").addEventListener("toggle", () => { if (state.view === "housing") render(); });
+  $("#saved-category").addEventListener("change", event => {
+    state.filter = event.target.value;
+    state.limit = pageSize();
+    render();
+  });
   $("#refresh-news").addEventListener("click", () => refresh());
   $("#refresh-outings").addEventListener("click", () => refresh("outings"));
   window.addEventListener("online", () => {

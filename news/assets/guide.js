@@ -117,7 +117,9 @@
     const link = $("#guide-continue");
     let last;
     try { last = JSON.parse(localStorage.getItem(positionKey)); } catch (_) {}
-    const entry = last && book?.entries.find(e => e.id === last.id && e.title === last.title);
+    const known = last && book?.entries.find(e => e.id === last.id && e.title === last.title);
+    const entry = known || (book?.partial && /^\d+-\d+$/.test(last?.id) &&
+      typeof last.title === "string" && last.title ? last : null);
     link.hidden = !entry || mode === "saved" || location.hash === "#entry/" + entry.id;
     if (entry) {
       link.href = "#entry/" + entry.id;
@@ -197,6 +199,7 @@
     expandVisible();
   }
   function reset() {
+    if (book?.partial) loadIndex();
     limit = 12;
     if (location.hash.startsWith("#entry/")) location.hash = "read";
     else render();
@@ -474,8 +477,12 @@
   });
   try {
     book = JSON.parse($("#guide-bootstrap").textContent);
+    for (const entry of book.entries) {
+      const card = document.querySelector('#guide-results [data-entry="' + entry.id + '"] .entry-plain');
+      if (card) entry.body = card.textContent;
+    }
     book.partial = true;
-    $("#guide-chapter").disabled = true;
+    $("#guide-chapter").disabled = false;
     $("#guide-chapter").innerHTML += book.chapters
       .map(
         (chapter) =>
@@ -489,5 +496,15 @@
   }
   counts();
   route();
-  window.guideInitialLoad = loadIndex();
+  // The HTML already contains the first entries. Deep links and saved items
+  // need the directory immediately; ordinary reading leaves the first paint free.
+  window.guideInitialLoad = new Promise(resolve => {
+    const load = () => resolve(book && !book.partial ? book : loadIndex());
+    if (!book || /^#(?:entry\/|saved)/.test(location.hash)) load();
+    else if (window.requestIdleCallback) requestIdleCallback(load, {timeout: 1800});
+    else setTimeout(load, 500);
+  });
+  window.addEventListener("hashchange", () => {
+    if (book?.partial && /^#(?:entry\/|saved)/.test(location.hash)) loadIndex();
+  });
 })();

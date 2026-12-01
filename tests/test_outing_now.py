@@ -45,6 +45,8 @@ class OutingNowTests(unittest.TestCase):
                 'editorial': {'trip': {'picks': [event]}, 'outingProfile': {'note': 'private'}}}
         tonight = {'activities': [{'id': 'event:reading', 'name': '阅读', 'setting': 'home', 'project': {'outcome': '理解'}},
                                   {'id': 'event:outside', 'name': '外出', 'setting': 'outdoor'}]}
+        from datetime import datetime, timezone
+        place['openingEvidence'] = {'url':'https://example.com/booking', 'checkedAt':datetime.now(timezone.utc).isoformat(), 'booking':True}
         result = public_context(data, {'places': [place, {**place, 'id': 'closed', 'sourceStatus': 'closed'}]}, tonight)
         self.assertEqual([p['id'] for p in result['candidates']], ['event:reading', 'place:craft', 'event:one'])
         self.assertEqual(len(result['candidates'][1]['sources']), 1)

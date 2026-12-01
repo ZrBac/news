@@ -196,7 +196,6 @@
       input?.focus({preventScroll:true});
       if (input && selection) input.setSelectionRange(...selection);
     }
-    window.NewsEditorial?.renderRecords(data,state,formatTime);
     window.OutingProfile?.sync(false);
   }
   function report(text) {

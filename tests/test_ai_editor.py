@@ -200,6 +200,7 @@ class EditorialTests(unittest.TestCase):
         stamp = ai.news.iso(self.now - timedelta(minutes=5))
         places = [{'id': key, 'name': name, 'group': group, 'area': '杭州',
                    'paragraphs': [{'text': name}], 'reviewedOn': '2026-11-01',
+                   'openingEvidence': {'url':'https://example.com/booking', 'checkedAt':stamp, 'booking':True},
                    'links': [{'label': '场地原文', 'url': 'https://example.com/' + key}]}
                   for key, name, group in [('book', '室内书店', 'rainy'), ('craft', '室内手作', 'rainy'),
                       ('theatre', '话剧剧院', 'rainy'), ('hill', '宝石山', 'hiking'),
@@ -462,17 +463,17 @@ class EditorialTests(unittest.TestCase):
             self.assertFalse(ai.suitable(candidate, '2026-11-08', weather))
         self.assertEqual(ai.trip_candidates({}, [place], [{**article,'sourceStatus':'changed'}], self.now), [])
 
-    def test_profile_loads_without_credentials_and_reports_an_unavailable_store(self):
-        with patch.dict('os.environ', {}, clear=True):
+    def test_collector_reads_preferences_with_its_credential_and_reports_an_unavailable_store(self):
+        with patch.dict('os.environ', {'OUTING_PROFILE_READER':'fixture-only'}, clear=True):
             response = Mock()
             response.read.return_value = b'{"schema":1,"records":[]}'
             opener = Mock()
             opener.return_value.__enter__ = Mock(return_value=response)
             opener.return_value.__exit__ = Mock(return_value=False)
-            with patch.object(ai.outing_profile.urllib.request, 'urlopen', opener):
+            with patch.object(ai.outing_profile.urllib.request, 'build_opener', return_value=Mock(open=opener)):
                 self.assertEqual(ai.outing_profile.load()['records'], [])
-            self.assertIsNone(opener.call_args.args[0].get_header('Authorization'))
-            with patch.object(ai.outing_profile.urllib.request, 'urlopen', side_effect=TimeoutError()):
+            self.assertEqual(opener.call_args.args[0].get_header('Authorization'), 'Bearer fixture-only')
+            with patch.object(ai.outing_profile.urllib.request, 'build_opener', side_effect=TimeoutError()):
                 with self.assertRaises(ai.outing_profile.ProfileUnavailable):
                     ai.outing_profile.load()
 

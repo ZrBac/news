@@ -66,15 +66,16 @@
     <script src="/assets/news/personal.js" defer></script>
     <script src="/assets/news/archive.js" defer></script>
     <meta data-section-asset="exchange" content="/assets/news/exchange-core.js" />
-    <meta data-section-asset="local" content="/assets/news/outings-data.js" />
-    <meta data-section-asset="local" content="/assets/news/outings-library.js" />
-    <meta data-section-asset="local" content="/assets/news/outings-profile.js" />
+    <meta name="outing-exclusions" content="__OUTING_EXCLUSIONS__" />
+    <meta data-section-asset="local library" content="/assets/news/outings-data.js" />
+    <meta data-section-asset="local tonight weekend" content="/assets/news/outings-library.js" />
+    <meta data-section-asset="local tonight weekend" content="/assets/news/outings-profile.js" />
     <script src="/assets/news/editorial.js" defer></script>
-    <meta data-section-asset="local" content="/assets/news/tonight-data.js" />
-    <meta data-section-asset="local" content="/assets/news/tonight-journal.js" />
-    <meta data-section-asset="local" content="/assets/news/outing-editor.js" />
-    <meta data-section-asset="local" content="/assets/news/tonight.js" />
-    <meta data-section-asset="local" content="/assets/news/outing-now.js" />
+    <meta data-section-asset="local tonight" content="/assets/news/tonight-data.js" />
+    <meta data-section-asset="local tonight weekend" content="/assets/news/tonight-journal.js" />
+    <meta data-section-asset="local tonight weekend" content="/assets/news/outing-editor.js" />
+    <meta data-section-asset="local tonight weekend" content="/assets/news/tonight.js" />
+    <meta data-section-asset="local tonight weekend" content="/assets/news/outing-now.js" />
     <meta data-section-asset="housing" content="/assets/news/homes.css" />
     <meta data-section-asset="housing" content="/assets/news/housing-form.js" />
     <meta data-section-asset="housing" content="/assets/news/homes-core.js" />
@@ -162,6 +163,12 @@
             <p id="outing-now-status" class="trip-note" role="status" aria-live="polite">有临时想法时，可按眼下的时间和天气另找安排。</p>
             <section id="outing-now-result" aria-label="即时建议结果" hidden></section>
           </details>
+          <details id="outing-device" hidden>
+            <summary>验证设备以同步记录</summary>
+            <form id="outing-device-form"><label>设备码 <input type="password" name="deviceCode" autocomplete="off" autocapitalize="none" spellcheck="false" required></label>
+              <button class="text-button" type="submit">验证此设备</button></form>
+            <p id="outing-device-status" role="status">每台设备首次填写一次，之后自动同步。</p>
+          </details>
           <div id="outing-records" hidden></div>
           <div id="news-listing">
           <section id="outing-recommendations" aria-label="本周可选" hidden></section>
@@ -179,6 +186,7 @@
           <p id="outing-refresh-notice" class="view-note" role="status" hidden></p>
           <details id="outing-library" hidden>
             <summary>自己找地方 <span id="outing-library-count" class="trip-note"></span></summary>
+            <p id="outing-library-status" role="status"></p>
             <div id="outing-library-content"></div>
             <div id="outing-library-updates" hidden></div>
           </details>
@@ -186,6 +194,10 @@
             <h2>地点库</h2>
             <span id="outing-catalog-count"></span>
           </div>
+          <nav id="saved-navigation" class="saved-navigation" aria-label="收藏导航" hidden>
+            <a href="#all">返回资讯</a>
+            <label>收藏分类 <select id="saved-category"><option value="all">全部收藏</option></select></label>
+          </nav>
           <div class="filter-tabs" aria-label="资讯栏目">
             <div
               class="filter-group filter-views"

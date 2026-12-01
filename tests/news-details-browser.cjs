@@ -34,6 +34,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     packet.briefArticles = packet.articles;
     packet.briefDays = ["2026-11-05", "2026-11-04"];
     packet.modelReleases = [model, fallback];
+    packet.techAlternates = [];
     packet.gamingArticles = packet.housingArticles = [];
     delete packet.archive;
     await page.route("**/data/reader.json*", route => route.fulfill({json: packet}));

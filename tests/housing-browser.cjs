@@ -81,6 +81,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     );
     await page.locator(".saved-link").click();
     assert.equal(await page.locator(".article").count(), 1);
+    await page.locator("#saved-navigation a").click();
     await page.locator('[data-filter="housing"]').click();
     assert(await page.locator('#candidate-community').isVisible(), '房源筛选是默认入口');
     assert.equal(await page.locator('#housing-market-panel').getAttribute('open'), null);

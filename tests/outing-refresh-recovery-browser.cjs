@@ -1,5 +1,6 @@
 const {chromium, devices} = require(process.env.PLAYWRIGHT_MODULE || "playwright");
 const assert = require("node:assert/strict");
+const {createHash} = require("node:crypto");
 const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
 (async () => {
   const browser = await chromium.launch({args:["--no-sandbox"]});
@@ -42,13 +43,20 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
       packet.updatedAt = "2026-11-08T00:00:00Z";
       packet.editorial = {...packet.editorial,trip:{status:"ok",updatedAt:packet.updatedAt,weekendStart:"2026-11-07",weekendEnd:"2026-11-08",
         weather:{updatedAt:packet.updatedAt,regions:{hangzhou:{name:"杭州",days:[{date:"2026-11-08",code:61,low:12,high:18,rainProbability:90,rainMm:8,windKmh:8}]}}},picks:[],alternatives:[
-        {id:"place:craft",name:"原来的周末体验",type:"rainy",setting:"indoor",region:"hangzhou",day:"2026-11-08",summary:"一起做一件作品。",reason:"雨天可以在室内体验。",sources:[{url:"https://example.com/craft",label:"场地来源"}]}
+        {id:"place:craft",name:"原来的周末体验",type:"rainy",setting:"indoor",region:"hangzhou",day:"2026-11-08",summary:"一起做一件作品。",reason:"雨天可以在室内体验。",sources:[{url:"https://example.com/craft",label:"场地来源"}],openingEvidence:{url:"https://example.com/craft",booking:true,checkedAt:packet.updatedAt}}
       ]}};
       fresh = structuredClone(packet);
       fresh.updatedAt = fresh.editorial.trip.updatedAt = "2026-11-08T01:30:10Z";
       fresh.editorial.trip.alternatives[0].name = "这次找到的木工体验";
     }
-    await context.route("**/data/status.json*", r => r.fulfill({json:{}}));
+    const edition = () => published ? fresh : packet;
+    await context.route("**/data/status.json*", r => {
+      const data = edition();
+      const hash = createHash("sha256").update(data.updatedAt).digest("hex").slice(0,16);
+      const sections = Object.fromEntries(["housing","exchange","library","tonight","weekend"].map(name => [name,`/data/${name}.${hash}.json`]));
+      return r.fulfill({json:{updatedAt:data.updatedAt,sections}});
+    });
+    await context.route("**/data/weekend.*.json", r => r.fulfill({json:{editorial:{trip:edition().editorial.trip}}}));
     await context.route("**/data/reader.json*",route=>route.fulfill({json:published ? fresh : packet}));
     await page.goto(base+"/#local");
     await page.evaluate(()=>window.newsInitialLoad);

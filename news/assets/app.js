@@ -1462,6 +1462,7 @@
         waiting = pendingView;
         await waiting.catch(() => {});
       }
+      if (!initial && ticket === navigation) resumeOutingRefresh();
       if (!restored || ticket !== navigation) return success;
       await ensureArticles();
       if (ticket !== navigation) return success;
@@ -2695,7 +2696,7 @@
     return true;
   }
   function resumeOutingRefresh() {
-    if (refreshing || loading || document.hidden || !navigator.onLine || state.view !== "local" ||
+    if (refreshing || loading || toolJob || readerJob || pendingView || document.hidden || !navigator.onLine || state.view !== "local" ||
         state.outingMode === "tonight" || outingRefreshJob?.stage !== "pending" || Date.now() - outingProgressChecked < 15000) return;
     // Resume only status/data reads. Returning to the page never submits another search.
     refresh("outings", outingRefreshJob);
@@ -2888,7 +2889,6 @@
     }
     resumeOutingRefresh();
   });
-  window.addEventListener("news-route-change", resumeOutingRefresh);
   window.addEventListener("pageshow", resumeOutingRefresh);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) resumeOutingRefresh(); });
   setInterval(resumeOutingRefresh, 30000);

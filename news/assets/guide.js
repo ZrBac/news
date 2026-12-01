@@ -151,6 +151,7 @@
       ),
     );
     const chapterId = $("#guide-chapter").value;
+    const chapter = book.chapters.find((c) => c.id === Number(chapterId));
     const results = LifeGuide.search(book, $("#guide-query").value, {
       chapter: chapterId,
       grade: $("#guide-grade").value,
@@ -159,14 +160,17 @@
     $("#guide-result-count").textContent = book.partial
       ? "首屏正文已可阅读，正在加载完整目录…"
       : `${results.length} 条${mode === "saved" ? "收藏" : "内容"} · 证据等级沿用作者标注`;
+    let empty = mode === "saved" && !saved.size ? "还没有收藏。找到想留下的条目，点“收藏”。" : "没有找到匹配内容，可以换个关键词或取消筛选。";
+    if (book.partial) empty = chapter
+      ? `完整目录加载中。<a href="/guide/read/${Number(chapter.id)}/">直接阅读第 ${Number(chapter.id)} 章</a>`
+      : "完整目录尚未加载，可先按章节阅读。";
     $("#guide-results").innerHTML = results.length
       ? results
           .slice(0, limit)
           .map(({ entry }) => entryCard(entry, expanded.has(entry.id)))
           .join("")
-      : `<p class="guide-muted">${book.partial ? "完整目录尚未加载，可通过“按章节阅读”查看其他内容，或点“重新加载目录”。" : mode === "saved" && !saved.size ? "还没有收藏。找到想留下的条目，点“收藏”。" : "没有找到匹配内容，可以换个关键词或取消筛选。"}</p>`;
+      : `<p class="guide-muted">${empty}</p>`;
     $("#guide-more").hidden = limit >= results.length;
-    const chapter = book.chapters.find((c) => c.id === Number(chapterId));
     $("#chapter-intro").hidden = !chapter;
     if (chapter)
       $("#chapter-intro > div").innerHTML = markdown(

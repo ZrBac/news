@@ -18,13 +18,15 @@ const base=process.env.NEWS_BASE_URL || 'http://127.0.0.1:8767';
   const id='auto-abcdef0123456789';
   const place={id,name:'杭州新陶艺工坊',area:'杭州西湖区',group:'rainy',dynamic:true,aliases:['新陶艺工坊'],paragraphs:[{text:'两个人在室内做陶艺，按自己的想法捏一只杯子。'}],links:[{label:'来源原文',url:'https://example.com/new-workshop'}],reviewedOn:'2026-11-06',addedAt:'2026-11-06T08:00:00Z',verifiedAt:'2026-11-06T08:00:00Z',sourceStatus:'verified'};
   data.editorial=data.editorial||{};
+  place.openingEvidence={url:place.links[0].url,booking:true,checkedAt:place.verifiedAt};
   data.editorial.placeCatalog={updatedAt:'2026-11-06T08:00:00Z',places:[place]};
   const day={date:'2026-11-07',code:61,low:12,high:18,rainProbability:90,rainMm:8,windKmh:8};
   data.editorial.trip={updatedAt:'2026-11-06T08:00:00Z',status:'ok',weekendStart:'2026-11-07',weekendEnd:'2026-11-08',weather:{updatedAt:'2026-11-06T08:00:00Z',regions:{hangzhou:{name:'杭州',days:[day,{...day,date:'2026-11-08'}]}}},picks:[],alternatives:[{...place,id:'place:'+id,placeId:id,type:'rainy',setting:'indoor',region:'hangzhou',day:'2026-11-07',discovery:false,reason:'周六有雨，可在室内制作陶艺。',summary:'两人亲手做一只杯子。',sources:place.links}]};
   const pick = data.editorial.trip.alternatives[0];
   data.editorial.trip.alternatives.push({...pick,id:"older",name:"较早收录的工坊",addedAt:"2026-10-12T00:00:00Z"},
     {...pick,id:"future",name:"收录日期异常的工坊",addedAt:"2026-11-08T00:00:00Z"},
-    {...pick,id:"camp",name:"条件待核实的营地",type:"camping"});
+    {...pick,id:"camp",name:"条件待核实的营地",type:"camping"},
+    {...pick,id:"old-workshop",name:"只有旧报道的陶艺工坊",openingEvidence:{}});
   data.eveningWeather={updatedAt:'2026-11-06T11:00:00Z',hours:[19,20,21,22].map(h=>({time:`2026-11-06T${h}:00`,rainProbability:5,rainMm:0,windKmh:5,code:1}))};
   data.weekendArticles=[{id:'museum',title:'杭州博物馆新展',url:'https://example.com/museum',category:'local',sourceId:'web-discovery',publishedAt:'2026-11-06T01:00:00Z',outing:{type:'culture'}},{id:'market',title:'杭州周末手作市集',url:'https://example.com/market',category:'local',sourceId:'web-discovery',publishedAt:'2026-11-06T02:00:00Z',outing:{type:'market',start:'2026-11-07',end:'2026-11-08'}}];
   await page.route("**/data/status.json*", r => r.fulfill({json:{}}));
@@ -35,6 +37,7 @@ const base=process.env.NEWS_BASE_URL || 'http://127.0.0.1:8767';
   for (const key of ["older","future"])
     assert.match(await page.locator('[data-outing-id="'+key+'"] .trip-kind').innerText(),/常设去处/);
   assert.equal(await page.locator('[data-outing-id="camp"]').count(),0);
+  assert.equal(await page.locator('[data-outing-id="old-workshop"]').count(),0);
   assert.equal(await page.locator('#outing-news-panel').getAttribute('open'),null);
   assert(await page.locator('#search').isHidden());
   await page.locator('#outing-library > summary').click();

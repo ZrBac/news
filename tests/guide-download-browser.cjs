@@ -83,10 +83,16 @@ const root = path.resolve(process.env.NEWS_TEST_SITE || "_site");
       ),
       "first-page text works while the directory download is stalled",
     );
-    assert.equal(await page.locator("#guide-chapter").isDisabled(), true);
+    await page.locator("#guide-chapter").selectOption("19");
+    const chapterLink = page.locator('#guide-results a[href="/guide/read/19/"]');
+    assert(await chapterLink.isVisible(), "a chapter can be read while the directory is stalled");
+    const staticResponse = await page.request.get(base + await chapterLink.getAttribute("href"));
+    assert(staticResponse.ok());
+    assert.match(await staticResponse.text(), /第 19 章/);
     assert.equal(await page.locator("#guide-ask, [data-mode=ask]").count(), 0);
     releaseIndex();
     await page.evaluate(() => window.guideInitialLoad);
+    await page.locator('.guide-entry[data-entry^="19-"]').first().waitFor();
     await page.waitForFunction(
       () =>
         document.querySelector("#offline-status").dataset.state === "download",

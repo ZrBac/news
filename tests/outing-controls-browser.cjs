@@ -28,7 +28,8 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     packet.editorial = {...packet.editorial,trip:{updatedAt:packet.updatedAt,status:"ok",weekendStart:"2026-11-07",weekendEnd:"2026-11-08",
       weather:{updatedAt:packet.updatedAt,regions:{hangzhou:{name:"杭州",days:[forecast,{...forecast,date:"2026-11-08"}]}}},
       picks:[],alternatives:[{id:"place:craft",name:"周末陶艺",type:"rainy",setting:"indoor",region:"hangzhou",day:"2026-11-07",
-        reason:"周六有雨，可以一起在室内做一只杯子。",summary:"两个人亲手做一只杯子。",sources:[{url:"https://example.com/craft",label:"来源"}]}]}};
+        reason:"周六有雨，可以一起在室内做一只杯子。",summary:"两个人亲手做一只杯子。",sources:[{url:"https://example.com/craft",label:"来源"}],
+        openingEvidence:{url:"https://example.com/craft",booking:true,checkedAt:packet.updatedAt}}]}};
     const fresh = structuredClone(packet);
     fresh.updatedAt = fresh.editorial.trip.updatedAt = "2026-11-06T11:30:00Z";
     fresh.editorial.trip.alternatives[0].name = "周末木工体验";

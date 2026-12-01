@@ -44,6 +44,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     await page.locator('[data-save="holiday"]').click();
     await page.locator(".saved-link").click();
     assert.equal(await page.locator('.article[data-article-id="holiday"]').count(), 1);
+    await page.locator("#saved-navigation a").click();
     await page.locator('[data-view="brief"]').click();
     for (const width of [320, 390, 1440]) {
       await page.setViewportSize({ width, height: 844 });

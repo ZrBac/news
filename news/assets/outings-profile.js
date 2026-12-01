@@ -125,9 +125,10 @@
     retryTimer = setTimeout(() => { if (onOutings()) sync(true); }, delay);
   }
   function sync(force) {
-    if (syncJob) return syncJob;
-    if (needsDevice || !endpoint() || !navigator.onLine || (!force && Date.now() - checkedAt < 30000)) return Promise.resolve();
+    if (needsDevice || !endpoint() || !navigator.onLine) return syncJob || Promise.resolve();
     window.TonightJournal?.sync(force);
+    if (syncJob) return syncJob;
+    if (!force && Date.now() - checkedAt < 30000) return Promise.resolve();
     clearTimeout(retryTimer);
     checkedAt = Date.now();
     const deadline = Date.now() + 30000;
@@ -211,7 +212,11 @@
   // An unfinished draft can pause background reads, but must not stop queued
   // writes after the user has already pressed Save.
   const visible = () => onOutings() && (state.pending.length || !document.activeElement?.closest("form"));
-  const resume = () => { for (const check of requests) check(); if (visible()) sync(true); };
+  const resume = () => {
+    for (const check of requests) check();
+    if (visible()) sync(true);
+    else if (onOutings() && !document.activeElement?.closest("#outing-records form")) window.TonightJournal?.sync(true);
+  };
   window.addEventListener("pageshow", resume);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) resume(); });
   setInterval(() => { if (visible()) sync(false); }, 30000);

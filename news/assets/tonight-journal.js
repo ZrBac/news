@@ -2,7 +2,7 @@
 (function () {
   "use strict";
   const key = "news-tonight-journal-v1", limit = 2000;
-  let cached = [], problem = "", message = "", syncing = false, checkedAt = 0;
+  let cached = [], problem = "", message = "", syncing = false, checkAgain = false, checkedAt = 0;
   const empty = () => ({schema:1, records:[], pending:[], version:null});
   function identifier(prefix) {
     const bytes = new Uint8Array(12);
@@ -96,7 +96,12 @@
     return clean([...merged.values()]);
   }
   async function sync(force) {
-    if (!window.OutingProfile?.connected() || syncing || !navigator.onLine || (!force && Date.now() - checkedAt < 30000)) return;
+    if (!window.OutingProfile?.connected() || !navigator.onLine) return;
+    if (syncing) {
+      if (force) checkAgain = true;
+      return;
+    }
+    if (!force && Date.now() - checkedAt < 30000) return;
     syncing = true; checkedAt = Date.now();
     try {
       let state = read();
@@ -127,6 +132,7 @@
     } finally {
       syncing = false; checkedAt = Date.now();
       window.dispatchEvent(new Event("tonight-journal-change"));
+      if (checkAgain) { checkAgain = false; await sync(true); }
     }
   }
   window.TonightJournal = {key, snapshot, status:() => problem || message, add, remove, restore, backup, sync};

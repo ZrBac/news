@@ -139,3 +139,25 @@ test("edits during a download survive and an upload with a lost response can ret
   assert.equal(server.rows.size,2);
   assert.equal(JSON.parse(first.stored.get(first.journal.key)).pending.length,0);
 });
+
+test("returning during an older journal read picks up the other device's new note", async () => {
+  const server = remote();
+  let release, firstRead = true;
+  const first = device(async (body, known) => {
+    const response = await server.request(body, known);
+    if (firstRead) {
+      firstRead = false;
+      await new Promise(resolve => { release = resolve; });
+    }
+    return response;
+  });
+  const second = device(server.request);
+  const original = first.journal.sync(true);
+  while (!release) await new Promise(resolve => setImmediate(resolve));
+  second.journal.add(pick, "第二台刚保存的进展", "");
+  await second.journal.sync(true);
+  await first.journal.sync(true);
+  release();
+  await original;
+  assert.equal(first.journal.snapshot()[0].note, "第二台刚保存的进展");
+});

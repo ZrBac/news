@@ -165,7 +165,7 @@
           </details>
           <details id="outing-device" hidden>
             <summary>验证设备以同步记录</summary>
-            <form id="outing-device-form"><label>设备码 <input type="password" name="deviceCode" autocomplete="off" autocapitalize="none" spellcheck="false" required></label>
+            <form id="outing-device-form" method="post"><label>6 位设备码 <input type="password" name="deviceCode" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" required></label>
               <button class="text-button" type="submit">验证此设备</button></form>
             <p id="outing-device-status" role="status">每台设备首次填写一次，之后自动同步。</p>
           </details>

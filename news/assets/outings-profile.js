@@ -58,8 +58,7 @@
             ...(credential ? {Authorization:"Bearer " + credential} : {})},
           ...(op ? {body: JSON.stringify(op)} : {}) });
         if (response.status === 401) {
-          needsDevice = true;
-          showDeviceForm();
+          if (credential === device) { needsDevice = true; showDeviceForm(); }
           throw new Error("device_required");
         }
         if (!response.ok) throw new Error(({400:"invalid_record",413:"invalid_record",401:"forbidden",403:"forbidden",429:"busy",409:"journal_full"})[response.status] || "unavailable");
@@ -172,20 +171,22 @@
     event.preventDefault();
     const form = event.currentTarget, input = form.elements.deviceCode;
     const code = input.value.trim(), status = document.querySelector("#outing-device-status");
-    if (!/^[A-Za-z0-9_-]{32,100}$/.test(code)) { status.textContent = "请粘贴完整的设备码。"; return; }
+    if (!/^\d{6}$/.test(code)) { status.textContent = "请输入 6 位数字设备码。"; return; }
     const button = form.querySelector("button");
     button.disabled = true;
     try {
-      await request(undefined, "/api/outings/profile", undefined, 15000, code);
-      device = code;
-      try { localStorage.setItem(deviceKey, code); } catch { status.textContent = "浏览器仅允许本次验证。"; }
+      const {token} = await request({code}, "/api/outings/device", undefined, 15000, "");
+      if (typeof token !== "string" || !/^[A-Za-z0-9_-]{32,100}$/.test(token)) throw new Error("unavailable");
+      device = token;
+      try { localStorage.setItem(deviceKey, token); } catch { status.textContent = "浏览器仅允许本次验证。"; }
       input.value = "";
       if (syncJob) await syncJob;
       needsDevice = false;
       showDeviceForm();
       await sync(true);
     } catch (error) {
-      status.textContent = error.message === "device_required" ? "设备码未通过，请重新核对。" : "暂时无法连接，可以稍后重试。";
+      status.textContent = error.message === "device_required" ? "设备码未通过，请重新核对。" :
+        error.message === "busy" ? "验证次数较多，请稍后再试。" : "暂时无法连接，可以稍后重试。";
     } finally { button.disabled = false; }
   });
   function update(op) {

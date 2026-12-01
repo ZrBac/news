@@ -183,10 +183,18 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     await secondContext.close();
     await context.close();
     const locked = await browser.newContext({serviceWorkers:"block"});
-    const exampleCode = "x".repeat(44);
-    let authorizedReads = 0;
+    const exampleCode = "012345", deviceToken = "x".repeat(44);
+    let authorizedReads = 0, pairings = 0;
     await locked.route("**/api/outings/**", route => {
-      if (route.request().headers().authorization !== "Bearer "+exampleCode)
+      const req = route.request();
+      if (new URL(req.url()).pathname === "/api/outings/device") {
+        assert.equal(req.method(),"POST");
+        assert.equal(req.headers().authorization,undefined);
+        assert.deepEqual(req.postDataJSON(), {code:exampleCode});
+        pairings++;
+        return route.fulfill({json:{token:deviceToken}});
+      }
+      if (req.headers().authorization !== "Bearer "+deviceToken)
         return route.fulfill({status:401,json:{status:"device_required"}});
       authorizedReads++;
       return route.fulfill({json:{schema:1,records:[],settings:{},version:0}});
@@ -197,12 +205,14 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     await devicePage.locator("[name=deviceCode]").fill(exampleCode);
     await devicePage.locator("#outing-device-form button").click();
     await devicePage.locator("#outing-device").waitFor({state:"hidden"});
+    assert.equal(await devicePage.evaluate(()=>Object.keys(localStorage).some(k=>localStorage.getItem(k)==="012345")),false);
     await Promise.all([
       devicePage.waitForRequest(r => r.url().includes("/api/outings/") &&
-        r.headers().authorization === "Bearer "+exampleCode),
+        r.headers().authorization === "Bearer "+deviceToken),
       devicePage.reload(),
     ]);
     assert(authorizedReads>0);
+    assert.equal(pairings,1,"reopening uses the saved credential without another code");
     await locked.close();
     console.log("Outing sync passed: verified devices and local reading, legacy cleanup, offline merge, deletes and AI input separation");
   } finally { await browser.close(); }

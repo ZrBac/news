@@ -122,6 +122,37 @@ test("only verified devices share notes; the collector can only read preferences
   assert.equal((await call("journal",null,origin,as(reader))).status,401);
 });
 
+test("the two numeric codes enroll their existing devices and cannot read records directly", async () => {
+  const {call,env} = fixture(), origin = "https://news.example.com";
+  const pairs = [["012345",device],["543210",otherDevice]];
+  env.OUTING_DEVICE_ENROLLMENT = JSON.stringify(pairs.map(([pin,token]) => ({token,pinHash:hash(token+":"+pin)})));
+  for (const [code,token] of pairs) {
+    const result = await call("device", {code}, origin, {Authorization:""});
+    assert.equal(result.status, 200);
+    assert.equal(result.headers.get("Cache-Control"),"no-store");
+    assert.deepEqual(await result.json(),{token});
+    assert.equal((await call("profile",null,origin,{Authorization:"Bearer "+code})).status,401);
+    assert.equal((await call("journal",null,origin,{Authorization:"Bearer "+token})).status,200);
+  }
+  assert.equal((await call("device",{code:"012345"},null)).status,403);
+  assert.equal((await call("device",{code:"012345"},"http://news.example.com")).status,403);
+  assert.equal((await call("device")).status,405);
+  assert.equal((await call("device",{code:12345})).status,400);
+  env.OUTING_DEVICE_HASHES=hash(otherDevice);
+  assert.equal((await call("device",{code:"012345"})).status,503);
+});
+
+test("failed device checks have a shared cooldown across restarts without interrupting paired phones", async () => {
+  const {call,env,restart,data} = fixture();
+  env.OUTING_DEVICE_ENROLLMENT = JSON.stringify([device,otherDevice].map(token => ({token,pinHash:hash(token+":012345")})));
+  for (let i=0; i<5; i++) assert.equal((await call("device",{code:"000000"})).status,401);
+  restart();
+  assert.equal((await call("device",{code:"012345"})).status,429);
+  assert.equal((await call("profile")).status,200);
+  data.set("deviceFailures",[Date.now()-16*60000]);
+  assert.equal((await call("device",{code:"012345"})).status,200);
+});
+
 test("journal merges two devices, keeps data separate, and retry cannot resurrect another device's deletion", async()=>{
   const {call,restart}=fixture();
   const first=entry("a"),second=entry("b"),firstOp=put("1",first);

@@ -61,13 +61,20 @@ function coordinator(env) {
   return env.COORDINATOR.get(env.COORDINATOR.idFromName("news"));
 }
 
+async function sha256(value) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2,"0")).join("");
+}
+
+function registeredDevice(env, hash) {
+  return (env.OUTING_DEVICE_HASHES || "").split(",").some(entry => entry.trim() === hash);
+}
+
 async function recordAccess(request, env, profile) {
   const token = /^Bearer ([A-Za-z0-9_-]{32,100})$/.exec(request.headers.get("Authorization") || "")?.[1];
   if (!token) return false;
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
-  const hash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2,"0")).join("");
-  const devices = (env.OUTING_DEVICE_HASHES || "").split(",").map(s => s.trim());
-  return devices.includes(hash) ||
+  const hash = await sha256(token);
+  return registeredDevice(env, hash) ||
     (profile && request.method === "GET" && hash === env.OUTING_READER_HASH);
 }
 
@@ -93,6 +100,21 @@ export default {
       return response;
     };
     const { pathname, search, searchParams } = new URL(request.url);
+    if (pathname === "/api/outings/device" && !search) {
+      if (!origins.has(origin) || !origin.startsWith("https://")) return reply({status:"forbidden"}, 403);
+      if (request.method === "OPTIONS") return reply({status:"ok"});
+      if (request.method !== "POST") return reply({status:"method_not_allowed"}, 405);
+      try {
+        const {success} = await env.REQUEST_LIMITER.limit({key:"device-check:" + (request.headers.get("CF-Connecting-IP") || "unknown")});
+        if (!success) return reply({status:"busy"}, 429);
+        let input;
+        try { input = await readJSON(request, 128); } catch { return reply({status:"invalid_request"}, 400); }
+        if (typeof input?.code !== "string" || !/^\d{6}$/.test(input.code)) return reply({status:"invalid_request"}, 400);
+        const gate = env.COORDINATOR.get(env.COORDINATOR.idFromName("outing-devices"));
+        const response = await gate.fetch(new Request("https://internal/verify-device", {method:"POST", body:input.code}));
+        return reply(await response.json(), response.status);
+      } catch { return reply({status:"unavailable"}, 503); }
+    }
     const jobRoute = /^\/api\/outings\/now\/jobs\/([a-f0-9]{32})$/.exec(pathname);
     if (jobRoute && !search) {
       if (!origins.has(origin)) return reply({status:"forbidden"}, 403);
@@ -243,6 +265,7 @@ export class NewsCoordinator {
         if (Date.now() < this.errorUntil)
           return json({ status: "unavailable" }, 503);
         const action = new URL(request.url).pathname;
+        if (action === "/verify-device" && request.method === "POST") return await this.verifyDevice(await request.text());
         if (["/advice-acquire", "/advice-release"].includes(action) && request.method === "POST") return await this.advicePermit(action, request);
         if (action === "/outing-profile") return await this.outingProfile(request);
         if (action === "/outing-journal") return await this.outingJournal(request);
@@ -265,6 +288,23 @@ export class NewsCoordinator {
         return json({ status: "unavailable" }, 503);
       }
     });
+  }
+
+  async verifyDevice(code) {
+    const pairs = JSON.parse(this.env.OUTING_DEVICE_ENROLLMENT || "[]");
+    if (!Array.isArray(pairs) || pairs.length !== 2 || !pairs.every(p =>
+      /^[A-Za-z0-9_-]{32,100}$/.test(p?.token) && /^[a-f0-9]{64}$/.test(p?.pinHash))) return json({status:"unavailable"}, 503);
+    const now = Date.now();
+    const failures = (await this.ctx.storage.get("deviceFailures") || []).filter(t => t > now - 15 * 60000);
+    if (failures.length >= 5) return json({status:"busy"}, 429);
+    const checks = await Promise.all(pairs.map(p => sha256(p.token + ":" + code)));
+    const match = pairs.find((p, i) => p.pinHash === checks[i]);
+    if (!match) {
+      await this.ctx.storage.put("deviceFailures", [...failures, now]);
+      return json({status:"device_required"}, 401);
+    }
+    if (!registeredDevice(this.env, await sha256(match.token))) return json({status:"unavailable"}, 503);
+    return json({token:match.token});
   }
 
   async advicePermit(action, request) {

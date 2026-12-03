@@ -69,7 +69,7 @@
     <meta name="outing-exclusions" content="__OUTING_EXCLUSIONS__" />
     <meta data-section-asset="local library" content="/assets/news/outings-data.js" />
     <meta data-section-asset="local tonight weekend" content="/assets/news/outings-library.js" />
-    <meta data-section-asset="local tonight weekend" content="/assets/news/outings-profile.js" />
+    <meta data-section-asset="device local tonight weekend" content="/assets/news/outings-profile.js" />
     <script src="/assets/news/editorial.js" defer></script>
     <meta data-section-asset="local tonight" content="/assets/news/tonight-data.js" />
     <meta data-section-asset="local tonight weekend" content="/assets/news/tonight-journal.js" />
@@ -142,10 +142,22 @@
             </div>
             <span id="result-count" class="result-count"></span>
           </div>
-          <nav id="outing-nav" aria-label="安排时间" hidden>
-            <a href="#tonight" data-outing-mode="tonight">今晚</a>
-            <a href="#local" data-outing-mode="weekend">周末</a>
-          </nav>
+          <div id="outing-toolbar" hidden>
+            <nav id="outing-nav" aria-label="安排时间">
+              <a href="#tonight" data-outing-mode="tonight">今晚</a>
+              <a href="#local" data-outing-mode="weekend">周末</a>
+            </nav>
+            <button id="outing-device-trigger" class="text-button" type="button"
+                    aria-expanded="false" aria-controls="outing-device">验证设备以同步记录</button>
+            <section id="outing-device" aria-labelledby="outing-device-trigger" hidden>
+              <form id="outing-device-form" method="post">
+                <label>6 位设备码 <input type="password" name="deviceCode" inputmode="numeric"
+                    pattern="[0-9]{6}" maxlength="6" autocomplete="off" required></label>
+                <button class="text-button" type="submit">验证此设备</button>
+              </form>
+              <p id="outing-device-status" class="trip-note" role="status">输入这台设备的 6 位设备码，验证后自动同步。</p>
+            </section>
+          </div>
           <p id="section-progress" class="view-note" role="status" hidden></p>
           <p id="outing-load-status" class="view-note" hidden></p>
           <section id="tonight-plans" aria-label="今晚做点什么" hidden></section>
@@ -162,12 +174,6 @@
             </form>
             <p id="outing-now-status" class="trip-note" role="status" aria-live="polite">有临时想法时，可按眼下的时间和天气另找安排。</p>
             <section id="outing-now-result" aria-label="即时建议结果" hidden></section>
-          </details>
-          <details id="outing-device" hidden>
-            <summary>验证设备以同步记录</summary>
-            <form id="outing-device-form" method="post"><label>6 位设备码 <input type="password" name="deviceCode" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" required></label>
-              <button class="text-button" type="submit">验证此设备</button></form>
-            <p id="outing-device-status" role="status">每台设备首次填写一次，之后自动同步。</p>
           </details>
           <div id="outing-records" hidden></div>
           <div id="news-listing">

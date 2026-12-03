@@ -7,6 +7,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8766";
   try {
     const context = await browser.newContext({...devices["iPhone 13"]});
     await context.addInitScript(require("./legacy-safari.cjs"));
+    await context.addInitScript(require("./verified-outing-device.cjs"));
     await context.addInitScript(() => { Date.now = () => Date.parse("2026-11-05T11:30:00Z"); });
     const page = await context.newPage(), errors = [], external = [], blockedSync = new Set();
     // Keep synchronization unavailable while testing local notes and backups.

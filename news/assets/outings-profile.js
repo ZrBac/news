@@ -6,13 +6,14 @@
   let state, syncJob = null, checkedAt = 0, message = "", retryTimer = null, failures = 0;
   const requests = new Set();
   const deviceKey = "news-outing-device-v1:" + endpoint();
-  let device = "", needsDevice = false;
-  try { device = localStorage.getItem(deviceKey) || ""; } catch {}
-  function showDeviceForm() {
-    const panel = document.querySelector("#outing-device");
-    if (panel) panel.hidden = !needsDevice || !/^#(?:local|tonight)$/.test(location.hash);
-  }
-  window.addEventListener("news-route-change", showDeviceForm);
+  const validDevice = value => typeof value === "string" && /^[A-Za-z0-9_-]{32,100}$/.test(value);
+  let device = "", sessionOnly = false;
+  try {
+    const saved = localStorage.getItem(deviceKey);
+    if (validDevice(saved)) device = saved;
+  } catch {}
+  const connected = () => !!device && !!endpoint();
+  const deviceChanged = () => window.dispatchEvent(new Event("outing-device-change"));
   try { state = JSON.parse(localStorage.getItem(key)); } catch (_) {}
   try { localStorage.removeItem("news-outing-connection-v1"); } catch (_) {}
   if (!state || !Array.isArray(state.records) || !Array.isArray(state.pending)) state = empty();
@@ -58,7 +59,11 @@
             ...(credential ? {Authorization:"Bearer " + credential} : {})},
           ...(op ? {body: JSON.stringify(op)} : {}) });
         if (response.status === 401) {
-          if (credential === device) { needsDevice = true; showDeviceForm(); }
+          if (credential && credential === device) {
+            device = "";
+            try { if (localStorage.getItem(deviceKey) === credential) localStorage.removeItem(deviceKey); } catch {}
+            deviceChanged();
+          }
           throw new Error("device_required");
         }
         if (!response.ok) throw new Error(({400:"invalid_record",413:"invalid_record",401:"forbidden",403:"forbidden",429:"busy",409:"journal_full"})[response.status] || "unavailable");
@@ -118,13 +123,13 @@
   const onOutings = () => !document.hidden && /^#(?:local|tonight)(?:$|[&?])/.test(location.hash);
   function retryLater(error) {
     clearTimeout(retryTimer);
-    if (!state.pending.length || !navigator.onLine || !onOutings() ||
+    if (!connected() || !state.pending.length || !navigator.onLine || !onOutings() ||
         error && !transient(error) && error.message !== "busy") return;
     const delay = error?.message === "busy" ? 60000 : Math.min(60000, 5000 * Math.pow(2, failures++));
     retryTimer = setTimeout(() => { if (onOutings()) sync(true); }, delay);
   }
   function sync(force) {
-    if (needsDevice || !endpoint() || !navigator.onLine) return syncJob || Promise.resolve();
+    if (!connected() || !navigator.onLine) return syncJob || Promise.resolve();
     window.TonightJournal?.sync(force);
     if (syncJob) return syncJob;
     if (!force && Date.now() - checkedAt < 30000) return Promise.resolve();
@@ -167,28 +172,19 @@
     })().finally(() => { syncJob = null; });
     return syncJob;
   }
-  document.querySelector("#outing-device-form")?.addEventListener("submit", async event => {
-    event.preventDefault();
-    const form = event.currentTarget, input = form.elements.deviceCode;
-    const code = input.value.trim(), status = document.querySelector("#outing-device-status");
-    if (!/^\d{6}$/.test(code)) { status.textContent = "请输入 6 位数字设备码。"; return; }
-    const button = form.querySelector("button");
-    button.disabled = true;
-    try {
-      const {token} = await request({code}, "/api/outings/device", undefined, 15000, "");
-      if (typeof token !== "string" || !/^[A-Za-z0-9_-]{32,100}$/.test(token)) throw new Error("unavailable");
-      device = token;
-      try { localStorage.setItem(deviceKey, token); } catch { status.textContent = "浏览器仅允许本次验证。"; }
-      input.value = "";
-      if (syncJob) await syncJob;
-      needsDevice = false;
-      showDeviceForm();
-      await sync(true);
-    } catch (error) {
-      status.textContent = error.message === "device_required" ? "设备码未通过，请重新核对。" :
-        error.message === "busy" ? "验证次数较多，请稍后再试。" : "暂时无法连接，可以稍后重试。";
-    } finally { button.disabled = false; }
-  });
+  function resumeDeviceSync() {
+    if (syncJob) syncJob.then(() => sync(true));
+    else sync(true);
+  }
+  async function verifyDevice(code) {
+    const {token} = await request({code}, "/api/outings/device", undefined, 15000, "");
+    if (!validDevice(token)) throw new Error("unavailable");
+    device = token;
+    sessionOnly = false;
+    try { localStorage.setItem(deviceKey, token); } catch { sessionOnly = true; }
+    deviceChanged();
+    resumeDeviceSync();
+  }
   function update(op) {
     apply(state, op);
     state.pending = state.pending.filter(p => ["settings", "suggestion"].includes(op.action) ? p.action !== op.action : p.id !== op.id);
@@ -198,8 +194,9 @@
   }
   window.OutingProfile = {
     snapshot: () => state,
-    status: () => message || "打开后自动同步，离线时先保存在本机。",
-    connected: () => !!endpoint() && !needsDevice, update, sync,
+    status: () => !connected() ? "记录保存在本机，验证设备后自动同步。" : message || "打开后自动同步，离线时先保存在本机。",
+    deviceHint: () => sessionOnly ? "已验证。本次打开可以同步，浏览器未能记住这台设备。" : "本机已验证，联网时自动同步两台设备的记录。",
+    connected, verifyDevice, update, sync,
     journalRequest: (op, version) => request(op, "/api/outings/journal", version),
     excludes: p => state.records.some(r => ["visited", "dismiss"].includes(r.status) && r.id === p.id),
     mark: (p, status) => {
@@ -208,6 +205,7 @@
         ...(url && url.length <= 1500 ? {url} : {}), ...(p.area ? {area:p.area.slice(0,120)} : {}), ...(p.day ? {day:p.day.slice(0,120)} : {})});
     },
   };
+  deviceChanged();
   window.addEventListener("online", () => sync(true));
   window.addEventListener("hashchange", clearLegacyEntry);
   // An unfinished draft can pause background reads, but must not stop queued
@@ -222,6 +220,12 @@
   document.addEventListener("visibilitychange", () => { if (!document.hidden) resume(); });
   setInterval(() => { if (visible()) sync(false); }, 30000);
   window.addEventListener("storage", event => {
+    if (event.key === deviceKey) {
+      device = validDevice(event.newValue) ? event.newValue : "";
+      sessionOnly = false;
+      deviceChanged();
+      if (connected()) resumeDeviceSync();
+    }
     if (event.key === key) {
       try { const incoming = JSON.parse(event.newValue); if (incoming?.records && incoming?.pending) state = incoming; } catch (_) {}
       window.dispatchEvent(new Event("outing-feedback-change"));

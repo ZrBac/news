@@ -6,11 +6,12 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
   const browser = await chromium.launch({ args: ["--no-sandbox"] });
   try {
     const retiredToken = "test-private-connection-" + "a".repeat(24);
+    const verifiedToken = "test-verified-outing-device-" + "b".repeat(20);
     let journalVersion=0;
     const journalRows=new Map(), receipts=new Set();
     const journalRoute=async route=>{
       const req=route.request();
-      assert.equal(req.headers().authorization,undefined);
+      assert.equal(req.headers().authorization,"Bearer " + verifiedToken);
       if(req.method()==="POST") {
         const {operations}=req.postDataJSON();
         for(const op of operations) {
@@ -28,6 +29,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     };
     const context = await browser.newContext({ ...devices["iPhone 13"], serviceWorkers:"block" });
     await context.addInitScript(require("./legacy-safari.cjs"));
+    await context.addInitScript(require("./verified-outing-device.cjs"), verifiedToken);
     const page = await context.newPage(), errors = [], requests = [];
     page.on("pageerror", e => errors.push(e.message));
     let remote = {schema:1, settings:{startArea:"测试出发地",people:2,transport:"car"},records:[]};
@@ -62,7 +64,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     assert.equal(new URL(page.url()).hash, "#tonight", "retired entrance is cleaned without changing the selected page");
     await page.evaluate(() => OutingProfile.sync(true));
     assert.equal(await page.evaluate(() => OutingProfile.snapshot().settings.startArea), "测试出发地");
-    assert(requests.length > 0 && requests.every(r => r.authorization === undefined));
+    assert(requests.length > 0 && requests.every(r => r.authorization === "Bearer " + verifiedToken));
     assert.equal(await page.evaluate(() => localStorage.getItem("news-outing-connection-v1")),null);
     holdFirstPost = true;
     await page.evaluate(() => OutingProfile.mark({id:"event:one",name:"周末体验"}, "want"));
@@ -136,17 +138,18 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     assert.equal(remote.settings.weekendNote,"网络恢复后自动补传");
     assert.equal(await page.locator('input[name="draft"]').inputValue(),"还没保存的文字");
     assert.equal(remote.records[0].status,"dismiss");
-    // A fresh browser opens the ordinary website, with no stored credential or special link.
+    // A previously verified browser reopens the ordinary website.
     const secondContext = await browser.newContext({ ...devices["iPhone 13"], serviceWorkers:"block" });
+    await secondContext.addInitScript(require("./verified-outing-device.cjs"), verifiedToken);
     await secondContext.route("**/api/outings/profile", route => {
-      assert.equal(route.request().headers().authorization,undefined);
+      assert.equal(route.request().headers().authorization,"Bearer " + verifiedToken);
       return route.fulfill({json:remote});
     });
     const second = await secondContext.newPage();
     await secondContext.route("**/api/outings/journal*",journalRoute);
     await second.goto(base + "/#tonight");
     await second.locator('#outing-records').waitFor();
-    assert.equal(await second.locator('[data-outing-connect], [data-outing-sync]').count(),0,'no pairing form or manual sync button');
+    assert.equal(await second.locator('#outing-device-trigger').textContent(),"设备已验证");
     await second.waitForFunction(()=>OutingProfile.status().includes('已自动同步'));
     assert.equal(new URL(second.url()).hash,'#tonight');
     assert.equal(await second.evaluate(()=>localStorage.getItem("news-outing-connection-v1")),null);
@@ -182,9 +185,9 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     assert.deepEqual(errors,[]);
     await secondContext.close();
     await context.close();
-    const locked = await browser.newContext({serviceWorkers:"block"});
+    const locked = await browser.newContext({...devices["iPhone 13"], serviceWorkers:"block"});
     const exampleCode = "012345", deviceToken = "x".repeat(44);
-    let authorizedReads = 0, pairings = 0;
+    let authorizedReads = 0, anonymousReads = 0, pairings = 0, serviceDown = true, revoked = false;
     await locked.route("**/api/outings/**", route => {
       const req = route.request();
       if (new URL(req.url()).pathname === "/api/outings/device") {
@@ -192,28 +195,77 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
         assert.equal(req.headers().authorization,undefined);
         assert.deepEqual(req.postDataJSON(), {code:exampleCode});
         pairings++;
+        if (serviceDown) return route.abort();
         return route.fulfill({json:{token:deviceToken}});
       }
-      if (req.headers().authorization !== "Bearer "+deviceToken)
+      if (!req.headers().authorization) anonymousReads++;
+      if (revoked || req.headers().authorization !== "Bearer "+deviceToken)
         return route.fulfill({status:401,json:{status:"device_required"}});
       authorizedReads++;
       return route.fulfill({json:{schema:1,records:[],settings:{},version:0}});
     });
+    // Even the first visit may have neither recommendation data nor cached
+    // section scripts. The entry and the form belong to the page shell.
+    await locked.route("**/data/status.json*", route => route.abort());
+    await locked.route("**/assets/news/outings-profile.*.js", route => route.abort());
     const devicePage = await locked.newPage();
-    await devicePage.goto(base+"/#tonight");
-    await devicePage.locator("#outing-device > summary").click();
-    await devicePage.locator("[name=deviceCode]").fill(exampleCode);
-    await devicePage.locator("#outing-device-form button").click();
-    await devicePage.locator("#outing-device").waitFor({state:"hidden"});
-    assert.equal(await devicePage.evaluate(()=>Object.keys(localStorage).some(k=>localStorage.getItem(k)==="012345")),false);
+    const trigger = devicePage.locator("#outing-device-trigger"), input = devicePage.locator("[name=deviceCode]");
+    const submit = devicePage.locator("#outing-device-form button");
+    const statusWith = text => devicePage.locator("#outing-device-status").filter({hasText:text}).waitFor();
+    await devicePage.goto(base+"/#tonight",{waitUntil:"domcontentloaded"});
+    await trigger.click();
+    await input.fill(exampleCode);
+    await submit.click();
+    await statusWith("重试");
+    assert.equal(pairings,0);
+    await locked.setOffline(true);
+    await submit.click();
+    await statusWith("当前离线");
+    await locked.setOffline(false);
+    await locked.unroute("**/assets/news/outings-profile.*.js");
+    await submit.click();
+    await statusWith("重试");
+    assert.equal(await input.inputValue(),exampleCode);
+    assert.equal(pairings,1);
+    await devicePage.evaluate(() => OutingProfile.mark({id:"place:unpaired",name:"验证前想去的地点"}, "want"));
+    assert.equal(await devicePage.evaluate(() => OutingProfile.snapshot().pending.length),1);
+    serviceDown = false;
+    await submit.click();
+    await trigger.filter({hasText:"设备已验证"}).waitFor();
+    await input.waitFor({state:"hidden"});
+    await devicePage.waitForFunction(() => !OutingProfile.snapshot().pending.length);
+    assert.equal(await devicePage.evaluate(code => Object.keys(localStorage).some(k=>localStorage.getItem(k)===code),exampleCode),false);
     await Promise.all([
       devicePage.waitForRequest(r => r.url().includes("/api/outings/") &&
         r.headers().authorization === "Bearer "+deviceToken),
       devicePage.reload(),
     ]);
     assert(authorizedReads>0);
-    assert.equal(pairings,1,"reopening uses the saved credential without another code");
+    assert.equal(pairings,2,"reopening uses the saved credential without another code");
+    revoked = true;
+    await devicePage.evaluate(() => OutingProfile.sync(true));
+    await trigger.filter({hasText:"验证设备以同步记录"}).click();
+    assert(await input.isVisible(),"a rejected saved credential allows re-verification");
+    assert.equal(anonymousReads,0);
     await locked.close();
+    const home = await browser.newContext({...devices["iPhone 13"], serviceWorkers:"block"});
+    await home.addInitScript(() => Object.defineProperty(navigator,"standalone",{value:true}));
+    await home.route("**/api/outings/**", route => route.abort());
+    await home.route("**/data/status.json*", route => route.abort());
+    const homePage = await home.newPage(), homeTrigger = homePage.locator("#outing-device-trigger");
+    await homePage.goto(base + "/",{waitUntil:"domcontentloaded"});
+    assert(await homeTrigger.isHidden());
+    await homePage.locator('header a[data-view="local"]').click();
+    for (const view of ["tonight","weekend"]) {
+      await homePage.locator('[data-outing-mode="'+view+'"]').click();
+      const nav = await homePage.locator("#outing-nav").boundingBox();
+      const entry = await homeTrigger.boundingBox();
+      assert(entry && nav && Math.abs(entry.y-nav.y)<5 && entry.y+entry.height<400);
+      await homeTrigger.click();
+      assert(await homePage.locator("[name=deviceCode]").isVisible());
+      await homeTrigger.click();
+    }
+    await home.close();
     console.log("Outing sync passed: verified devices and local reading, legacy cleanup, offline merge, deletes and AI input separation");
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode=1; });

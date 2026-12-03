@@ -10,6 +10,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
   async function start(storageState) {
     context = await browser.newContext({...devices["iPhone 13"],serviceWorkers:"block",...(storageState ? {storageState} : {})});
     await context.addInitScript(require("./legacy-safari.cjs"));
+    await context.addInitScript(require("./verified-outing-device.cjs"));
     await context.addInitScript(()=>{Date.now = ()=>Date.parse("2026-11-08T01:30:00Z");});
     await context.route("**/api/outings/profile", async route => {
       if (route.request().method() === "POST") {

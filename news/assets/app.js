@@ -1113,6 +1113,60 @@
   }
   $("#outing-library").addEventListener("toggle", () => { if (state.view === "local") render(); });
   $("#outing-library").addEventListener("click", e => { if (e.target.closest("[data-retry-library]")) render(); });
+  const deviceTrigger = $("#outing-device-trigger");
+  const devicePanel = $("#outing-device");
+  const deviceForm = $("#outing-device-form");
+  const deviceStatus = $("#outing-device-status");
+  async function loadOutingProfile() {
+    if (window.OutingProfile) return window.OutingProfile;
+    let timer;
+    try {
+      await Promise.race([
+        window.NewsSections.assetsFor("device"),
+        new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("timeout")), 10000); }),
+      ]);
+      return window.OutingProfile;
+    } finally { clearTimeout(timer); }
+  }
+  function renderDeviceStatus() {
+    const profile = window.OutingProfile;
+    const paired = !!profile?.connected();
+    deviceTrigger.textContent = paired ? "设备已验证" : "验证设备以同步记录";
+    deviceForm.hidden = paired;
+    if (!paired && navigator.onLine && deviceForm.querySelector("button").disabled) return;
+    deviceStatus.textContent = paired ? profile.deviceHint() :
+      navigator.onLine ? "输入这台设备的 6 位设备码，验证后自动同步。" : "当前离线，联网后可在这里验证设备。";
+  }
+  window.addEventListener("outing-device-change", renderDeviceStatus);
+  for (const event of ["online", "offline"]) window.addEventListener(event, () => {
+    if (!devicePanel.hidden) renderDeviceStatus();
+  });
+  deviceTrigger.addEventListener("click", () => {
+    devicePanel.hidden = !devicePanel.hidden;
+    deviceTrigger.setAttribute("aria-expanded", String(!devicePanel.hidden));
+    if (!devicePanel.hidden && !deviceForm.querySelector("button").disabled) renderDeviceStatus();
+  });
+  deviceForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    const input = deviceForm.elements.deviceCode;
+    const button = deviceForm.querySelector("button");
+    if (button.disabled || deviceForm.hidden) return;
+    if (!navigator.onLine) { renderDeviceStatus(); return; }
+    const code = input.value.trim();
+    if (!/^\d{6}$/.test(code)) { deviceStatus.textContent = "请输入 6 位数字设备码。"; return; }
+    button.disabled = true;
+    deviceStatus.textContent = "正在验证设备…";
+    try {
+      const profile = await loadOutingProfile();
+      await profile.verifyDevice(code);
+      input.value = "";
+      if (!devicePanel.hidden && state.view === "local") deviceTrigger.focus({preventScroll:true});
+    } catch (error) {
+      deviceStatus.textContent = !navigator.onLine ? "当前离线，联网后可在这里验证设备。" :
+        error.message === "device_required" ? "设备码未通过，请核对后重试。" :
+        error.message === "busy" ? "验证次数较多，请稍后再试。" : "暂时连不上同步服务，请稍后在这里重试。";
+    } finally { button.disabled = false; }
+  });
   function render() {
     const titles = {
       all: "最新资讯",
@@ -1152,7 +1206,7 @@
     $(".update-bar").hidden = outings || state.view === "housing";
     $("#outing-news-panel").hidden = !outings;
     renderOutingLayout();
-    $("#outing-nav").hidden = !outings;
+    $("#outing-toolbar").hidden = !outings;
     $("#outing-now").hidden = !outings;
     $("#news-listing").hidden = outings && state.outingMode === "tonight";
     $$("[data-outing-mode]").forEach(el => {
@@ -1172,7 +1226,7 @@
     const progress = $("#section-progress");
     if (marketOpen && !housingAssets) {
       if (progress.parentNode !== $("#housing-market-panel")) $("#housing-prices").before(progress);
-    } else if (progress.parentNode === $("#housing-market-panel")) $("#outing-nav").after(progress);
+    } else if (progress.parentNode === $("#housing-market-panel")) $("#outing-toolbar").after(progress);
     const staleSection = (!housing || marketOpen) && window.NewsSections.isStale(section, data);
     progress.hidden = !preparing && !staleSection;
     if (staleSection) progress.textContent = "当前离线，显示上次打开此栏目的资料。";
@@ -1449,6 +1503,12 @@
     $("#date-panel").hidden = !dateOpen;
     $("#date-trigger").setAttribute("aria-expanded", String(dateOpen));
     if (!toolView() && state.view !== "saved" && state.data?.toolOnly) state.data = null;
+    if (state.view === "local") {
+      loadOutingProfile().then(profile => { if (state.view === "local") profile.sync(false); }).catch(() => {});
+    } else {
+      devicePanel.hidden = true;
+      deviceTrigger.setAttribute("aria-expanded", "false");
+    }
     render();
     const loaded = initial || !state.data || (!toolView() && state.data.toolOnly) ? load({checkVersion:true}) : Promise.resolve(true);
     window.dispatchEvent(new Event("news-route-change"));
@@ -2186,7 +2246,7 @@
     const settings = profile.settings || {};
     if (!suggestionDirty) $("#outing-suggestion").value = settings.weekendNote || "";
     $("#outing-suggestion-status").textContent = profile.pending.some(op => op.action === "suggestion")
-      ? navigator.onLine ? window.OutingProfile.status() : "建议已保存在本机，联网后自动同步。"
+      ? navigator.onLine || !window.OutingProfile.connected() ? window.OutingProfile.status() : "建议已保存在本机，联网后自动同步。"
       : settings.weekendNoteUpdatedAt
         ? settings.weekendNoteUpdatedAt === state.data?.editorial?.trip?.suggestionAppliedAt
           ? state.data.editorial.trip.suggestionOutsideWeekend

@@ -73,9 +73,16 @@
 .outing-facts summary { cursor: pointer; min-height: 36px; padding: 7px 0; }
 .outing-facts p { font-size: 13px; }
 .place-card { scroll-margin-top: 85px; }
-#outing-nav { display: flex; gap: 24px; border-bottom: 1px solid var(--line); margin: -4px 0 18px; }
+#outing-toolbar { display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: 8px; border-bottom: 1px solid var(--line); margin: -4px 0 18px; }
+#outing-nav { display: flex; gap: 24px; }
 #outing-nav a { min-height: 44px; display: inline-flex; align-items: center; padding: 6px 4px; font-size: 15px; color: var(--secondary); text-decoration: none; border-bottom: 2px solid transparent; }
 #outing-nav a[aria-current] { color: var(--ink); border-bottom-color: var(--accent); font-weight: 600; }
+#outing-device-trigger { justify-self: end; min-height: 44px; font-size: 13px; }
+#outing-device { grid-column: 1 / -1; padding: 8px 0; border-top: 1px solid var(--line); }
+#outing-device-form, #outing-device-form label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+#outing-device-form label { font-size: 13px; }
+#outing-device-form input { width: 8em; min-height: 44px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 5px; background: var(--paper); color: var(--ink); font-size: 16px; }
+#outing-device-form button { min-height: 44px; }
 .tonight-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; margin-top: 14px; }
 .tonight-controls [role="group"] { display: flex; gap: 6px; }
 .tonight-controls button { min-height: 44px; padding: 7px 14px; border: 1px solid var(--line); background: var(--paper); color: var(--secondary); border-radius: 6px; font: inherit; font-size: 13px; cursor: pointer; }

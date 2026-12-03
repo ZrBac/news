@@ -6,6 +6,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
   try {
     const context = await browser.newContext({...devices["iPhone 13"], serviceWorkers:"block"});
     await context.addInitScript(require("./legacy-safari.cjs"));
+    await context.addInitScript(require("./verified-outing-device.cjs"));
     await context.addInitScript(() => { Date.now = () => Date.parse("2026-11-06T11:30:00Z"); });
     const page = await context.newPage(), errors = [], posts = [];
     page.on("pageerror", e => errors.push(e.message));
@@ -83,6 +84,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     assert.equal(profile.settings.people,2);
     assert.equal(profile.records.length,1);
     const secondContext = await browser.newContext({serviceWorkers:"block"});
+    await secondContext.addInitScript(require("./verified-outing-device.cjs"));
     await secondContext.route("**/api/outings/profile",profileRoute);
     await secondContext.route("**/api/outings/journal*", r => r.fulfill({json:{schema:1,version:0,records:[]}}));
     await secondContext.route("**/data/status.json*", r => r.fulfill({json:{}}));

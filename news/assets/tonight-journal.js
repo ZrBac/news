@@ -84,8 +84,12 @@
     return {app:"zacai-tonight-journal", schema:1, exportedAt:new Date(Date.now()).toISOString(), records:read().records};
   }
   function schedule() {
-    message = navigator.onLine && window.OutingProfile?.connected() ? "已保存，正在自动同步。" : "已保存在本机，联网后自动同步。";
-    if (window.OutingProfile?.connected()) setTimeout(() => sync(true), 0);
+    if (!window.OutingProfile?.connected()) {
+      message = "进展已保存在本机，验证设备后自动同步。";
+      return;
+    }
+    message = navigator.onLine ? "已保存，正在自动同步。" : "已保存在本机，联网后自动同步。";
+    setTimeout(() => sync(true), 0);
   }
   function overlay(records, pending) {
     const merged = new Map(records.map(r => [r.id, r]));

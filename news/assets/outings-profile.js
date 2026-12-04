@@ -1,8 +1,17 @@
-(function () {
+window.initOutingProfile = function () {
   "use strict";
+  if (window.OutingProfile) return window.OutingProfile;
   const key = "news-outing-profile-v1";
   const empty = () => ({ schema: 1, settings: {}, records: [], pending: [] });
   const endpoint = () => document.querySelector('meta[name="news-refresh-endpoint"]')?.content || "";
+  const primary = endpoint() && new URL(endpoint(), location.href).origin;
+  const relay = document.querySelector('meta[name="news-outing-relay"]')?.content;
+  const devicePath = "/api/outings/device";
+  let firstOrigin = primary, activeOrigin = "", routeJob = null;
+  const relayUntilKey = "news-outing-relay-until:" + primary;
+  try {
+    if (relay && Number(sessionStorage.getItem(relayUntilKey)) > Date.now()) firstOrigin = relay;
+  } catch {}
   let state, syncJob = null, checkedAt = 0, message = "", retryTimer = null, failures = 0;
   const requests = new Set();
   const deviceKey = "news-outing-device-v1:" + endpoint();
@@ -37,10 +46,9 @@
       profile.records = profile.records.slice(0, 300);
     }
   }
-  async function request(op, path = "/api/outings/profile", version, timeout = 15000, credential = device) {
-    if (!endpoint()) throw new Error("unavailable");
-    const url = new URL(path, endpoint()), controller = new AbortController();
-    if (url.origin !== new URL(endpoint(), location.href).origin) throw new Error("forbidden");
+  async function send(origin, op, path, version, timeout, credential) {
+    const url = new URL(path, origin), controller = new AbortController();
+    if (url.origin !== origin || (origin !== primary && origin !== relay)) throw new Error("forbidden");
     if (Number.isSafeInteger(version) && version >= 0) url.searchParams.set("version", version);
     const deadline = Date.now() + timeout;
     let expire;
@@ -55,9 +63,10 @@
     try {
       const result = await Promise.race([stopped, (async () => {
         const response = await fetch(url.href, { method: op ? "POST" : "GET", cache: "no-store", signal: controller.signal,
-          redirect: "error", headers: {...(op ? {"Content-Type":"application/json"} : {}),
+          credentials: "omit", redirect: "error", headers: {...(op ? {"Content-Type":path === devicePath ? "text/plain;charset=UTF-8" : "application/json"} : {}),
             ...(credential ? {Authorization:"Bearer " + credential} : {})},
           ...(op ? {body: JSON.stringify(op)} : {}) });
+        if (controller.signal.aborted || Date.now() >= deadline) throw new Error("timeout");
         if (response.status === 401) {
           if (credential && credential === device) {
             device = "";
@@ -66,7 +75,7 @@
           }
           throw new Error("device_required");
         }
-        if (!response.ok) throw new Error(({400:"invalid_record",413:"invalid_record",401:"forbidden",403:"forbidden",429:"busy",409:"journal_full"})[response.status] || "unavailable");
+        if (!response.ok) throw new Error(({400:"invalid_record",413:"invalid_record",403:"forbidden",429:"busy",409:"journal_full"})[response.status] || "unavailable");
         const value = await response.json();
         if (path === "/api/outings/profile" && (value.schema !== 1 || !Array.isArray(value.records))) throw new Error("unavailable");
         return value;
@@ -76,10 +85,56 @@
     } catch (error) {
       if (error.name === "AbortError") throw new Error("timeout");
       if (error instanceof TypeError) throw new Error("network");
+      if (error instanceof SyntaxError) throw new Error("unavailable");
       throw error;
     } finally { clearTimeout(timer); requests.delete(resume); controller.abort(); }
   }
   const transient = error => ["network", "timeout", "unavailable"].includes(error.message);
+  const otherOrigin = origin => origin === primary ? relay : primary;
+  async function reachableOrigin() {
+    if (!primary) throw new Error("unavailable");
+    if (!relay || relay === primary) return primary;
+    if (activeOrigin) return activeOrigin;
+    if (routeJob) return routeJob;
+    const first = firstOrigin, second = otherOrigin(first);
+    // Race only public readiness reads. One click sends the code to one endpoint.
+    const probe = async origin => {
+      const result = await send(origin, undefined, devicePath, undefined, 6000, "");
+      if (result?.status !== "ready") throw new Error("unavailable");
+      return origin;
+    };
+    let timer, startSecond;
+    const delayed = new Promise(resolve => { startSecond = resolve; timer = setTimeout(resolve, 1200); });
+    routeJob = Promise.any([
+      probe(first).catch(error => { startSecond(); throw error; }),
+      delayed.then(() => probe(second)),
+    ]).then(origin => { activeOrigin = origin; return origin; }, error => {
+      const failures = error.errors || [];
+      throw failures.find(e => e.message === "timeout") || failures[0] || new Error("network");
+    }).finally(() => { clearTimeout(timer); routeJob = null; });
+    return routeJob;
+  }
+  async function request(op, path = "/api/outings/profile", version, timeout = 15000, credential = device, onSend) {
+    const deadline = Date.now() + timeout;
+    const origin = await reachableOrigin();
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) throw new Error("timeout");
+    onSend?.(origin === relay);
+    try { return await send(origin, op, path, version, remaining, credential); }
+    catch (error) {
+      if (origin === activeOrigin && transient(error)) {
+        firstOrigin = otherOrigin(origin);
+        activeOrigin = "";
+        try {
+          if (firstOrigin === relay) sessionStorage.setItem(relayUntilKey, String(Date.now() + 10 * 60000));
+          else sessionStorage.removeItem(relayUntilKey);
+        } catch {}
+        if (op && path === devicePath && error.message === "timeout") throw new Error("verification_timeout");
+        if (op && path === devicePath && error.message === "network") throw new Error("verification_interrupted");
+      }
+      throw error;
+    }
+  }
   function outgoing(op) {
     if (!["record", "remove"].includes(op?.action)) return op;
     const value = {...op};
@@ -176,8 +231,8 @@
     if (syncJob) syncJob.then(() => sync(true));
     else sync(true);
   }
-  async function verifyDevice(code) {
-    const {token} = await request({code}, "/api/outings/device", undefined, 15000, "");
+  async function verifyDevice(code, onSend) {
+    const {token} = await request({code}, devicePath, undefined, 15000, "", onSend);
     if (!validDevice(token)) throw new Error("unavailable");
     device = token;
     sessionOnly = false;
@@ -231,4 +286,5 @@
       window.dispatchEvent(new Event("outing-feedback-change"));
     }
   });
-})();
+  return window.OutingProfile;
+};

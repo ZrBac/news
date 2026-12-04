@@ -103,6 +103,8 @@ export default {
     if (pathname === "/api/outings/device" && !search) {
       if (!origins.has(origin) || !origin.startsWith("https://")) return reply({status:"forbidden"}, 403);
       if (request.method === "OPTIONS") return reply({status:"ok"});
+      // Browsers can check the connection without sending a code or touching the failure counter.
+      if (request.method === "GET") return reply({status:"ready"});
       if (request.method !== "POST") return reply({status:"method_not_allowed"}, 405);
       try {
         const {success} = await env.REQUEST_LIMITER.limit({key:"device-check:" + (request.headers.get("CF-Connecting-IP") || "unknown")});

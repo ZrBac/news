@@ -16,6 +16,8 @@
 
 本目录的 `news-refresh-cloud-location.conf` 和 `news-refresh-limit.conf` 仅用于兼容以前打开的页面，将旧刷新地址转到云函数。当前页面直接使用云函数，这两份配置不参与网站构建和定时采集。
 
+去处同步支持可选的备用线路。在已有的第一方 HTTPS 站点加载 `news-outing-sync-location.conf`，再把该站点的 HTTPS 根地址填入 Pages 构建变量 `NEWS_OUTING_RELAY_ORIGIN`。网页优先检查云函数直连，直连慢时也检查备用线路。探测只读取连接状态，设备码只提交一次。后续记录请求沿用通畅的线路，两条线路共用云函数里的验证和记录。省略这个变量时，网页直接连接云函数。
+
 ## 排查顺序
 
 1. 新闻采集、手动去处刷新和代码发布查看 `Update and publish news`。房源、汇率、早间去处与后续新闻摘要查看 `Update local sections`。各任务发布前合并最新快照，只替换本栏目。

@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT / 'scripts'))
 import collect_news as news
 import news_trends
 import outing_catalog
-from site_config import site_origin, site_url
+from site_config import https_origin, site_origin, site_url
 
 
 def build_places(template):
@@ -395,6 +395,9 @@ def main():
     args = p.parse_args()
     origin = site_origin()
     refresh_endpoint = os.environ.get('NEWS_REFRESH_ENDPOINT', '').strip() or 'https://news-refresh.944052796.workers.dev/api/news-refresh'
+    relay = os.environ.get('NEWS_OUTING_RELAY_ORIGIN', '').strip()
+    if relay:
+        relay = https_origin(relay, 'NEWS_OUTING_RELAY_ORIGIN')
     endpoint = urlsplit(refresh_endpoint)
     if (endpoint.scheme != 'https' or not endpoint.hostname or endpoint.username or endpoint.password
             or endpoint.query or endpoint.fragment or endpoint.path != '/api/news-refresh'):
@@ -423,6 +426,13 @@ def main():
     (output / f'assets/news/guide-book.{digest}.json').write_bytes(old_book)
     # New HTML always requests the matching assets, even with cached older releases.
     homepage = (output / 'index.html').read_text()
+    # If the form is interactive, the verification code must already be on the device.
+    app = output / 'assets/news/app.js'
+    profile = output / 'assets/news/outings-profile.js'
+    app.write_bytes(profile.read_bytes() + b'\n' + app.read_bytes())
+    profile.unlink()
+    homepage = homepage.replace('    <script src="/assets/news/outings-profile.js" defer></script>\n', '')
+    homepage = homepage.replace('name="news-outing-relay" content=""', f'name="news-outing-relay" content="{relay}"')
     rule = '|'.join(place_data['rules'][k] for k in ('excluded', 'noise'))
     homepage = homepage.replace('__OUTING_EXCLUSIONS__', html_escape(rule, quote=True))
     fragments = {}
@@ -456,7 +466,7 @@ def main():
              for path, page in pages.items()}
     shell_files = ['/', '/games/', '/guide/', '/homes/', '/manifest.webmanifest', '/assets/news/icon-180.png',
                    '/assets/news/icon-192.png', '/assets/news/icon-512.png']
-    for filename in ('compat.js', 'compat.css', 'sections.js', 'housing-form.js', 'outing-editor.js', 'archive.js', 'personal.js', 'exchange-core.js', 'outings-data.js', 'outings-library.js', 'outings-profile.js', 'editorial.js', 'tonight-data.js', 'tonight-journal.js', 'tonight.js', 'outing-now.js', 'app.js', 'pwa.js', 'style.css', 'favicon.svg', 'games.css', 'games-core.js', 'games.js', 'table-games.css', 'table-games-core.js', 'table-games.js', 'extra-games.css', 'extra-games-core.js', 'extra-games.js', 'casual-games.css', 'casual-games-core.js', 'casual-games.js', 'guide-core.js', 'guide.js', 'guide.css', 'guide-index.json', 'homes-core.js', 'home-finder.js', 'homes.css'):
+    for filename in ('compat.js', 'compat.css', 'sections.js', 'housing-form.js', 'outing-editor.js', 'archive.js', 'personal.js', 'exchange-core.js', 'outings-data.js', 'outings-library.js', 'editorial.js', 'tonight-data.js', 'tonight-journal.js', 'tonight.js', 'outing-now.js', 'app.js', 'pwa.js', 'style.css', 'favicon.svg', 'games.css', 'games-core.js', 'games.js', 'table-games.css', 'table-games-core.js', 'table-games.js', 'extra-games.css', 'extra-games-core.js', 'extra-games.js', 'casual-games.css', 'casual-games-core.js', 'casual-games.js', 'guide-core.js', 'guide.js', 'guide.css', 'guide-index.json', 'homes-core.js', 'home-finder.js', 'homes.css'):
         asset = output / 'assets/news' / filename
         digest = hashlib.sha256(asset.read_bytes()).hexdigest()[:12]
         versioned = asset.with_name(f'{asset.stem}.{digest}{asset.suffix}')

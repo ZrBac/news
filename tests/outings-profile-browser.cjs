@@ -59,6 +59,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     await page.goto(base + "/profile-fixture#tonight&outing-key=" + retiredToken);
     await page.evaluate(value=>localStorage.setItem("news-outing-connection-v1",value),retiredToken);
     await page.addScriptTag({path:script});
+    await page.evaluate(() => { window.initOutingProfile(); });
     const journalScript=path.resolve(__dirname,"../news/assets/tonight-journal.js");
     await page.addScriptTag({path:journalScript});
     assert.equal(new URL(page.url()).hash, "#tonight", "retired entrance is cleaned without changing the selected page");
@@ -186,28 +187,45 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     await secondContext.close();
     await context.close();
     const locked = await browser.newContext({...devices["iPhone 13"], serviceWorkers:"block"});
+    const direct = "https://direct.example.test", relay = "https://relay.example.test";
+    await locked.addInitScript(({direct,relay}) => document.addEventListener("readystatechange", () => {
+      document.querySelector('meta[name="news-refresh-endpoint"]').content = direct + "/api/news-refresh";
+      document.querySelector('meta[name="news-outing-relay"]').content = relay;
+    }, {once:true}),{direct,relay});
     const exampleCode = "012345", deviceToken = "x".repeat(44);
-    let authorizedReads = 0, anonymousReads = 0, pairings = 0, serviceDown = true, revoked = false;
+    let directReady = false, relayReady = false, stallDirect = false, revoked = false, reply = "lost";
+    const pairings = [], reads = [];
     await locked.route("**/api/outings/**", route => {
-      const req = route.request();
-      if (new URL(req.url()).pathname === "/api/outings/device") {
-        assert.equal(req.method(),"POST");
+      const req = route.request(), url = new URL(req.url());
+      if (url.pathname === "/api/outings/device") {
         assert.equal(req.headers().authorization,undefined);
+        if (req.method() === "GET") {
+          assert.equal(req.postData(),null);
+          if (url.origin === direct && stallDirect) return;
+          if (url.origin === direct ? !directReady : !relayReady) return route.abort();
+          return route.fulfill({json:{status:"ready"}});
+        }
+        assert.equal(req.method(),"POST");
+        assert(req.headers()["content-type"].startsWith("text/plain"));
         assert.deepEqual(req.postDataJSON(), {code:exampleCode});
-        pairings++;
-        if (serviceDown) return route.abort();
+        pairings.push(url.origin);
+        if (reply === "hang") return;
+        if (reply === "lost") return route.abort();
+        if (reply === "denied") return route.fulfill({status:401,json:{status:"device_required"}});
+        if (reply === "busy") return route.fulfill({status:429,json:{status:"busy"}});
         return route.fulfill({json:{token:deviceToken}});
       }
-      if (!req.headers().authorization) anonymousReads++;
-      if (revoked || req.headers().authorization !== "Bearer "+deviceToken)
+      assert.equal(req.headers().authorization,"Bearer "+deviceToken);
+      if (revoked)
         return route.fulfill({status:401,json:{status:"device_required"}});
-      authorizedReads++;
+      reads.push(url.origin);
       return route.fulfill({json:{schema:1,records:[],settings:{},version:0}});
     });
     // Even the first visit may have neither recommendation data nor cached
     // section scripts. The entry and the form belong to the page shell.
     await locked.route("**/data/status.json*", route => route.abort());
-    await locked.route("**/assets/news/outings-profile.*.js", route => route.abort());
+    let sectionRequests = 0;
+    await locked.route("**/assets/news/outings-profile*.js", route => { sectionRequests++; return route.abort(); });
     const devicePage = await locked.newPage();
     const trigger = devicePage.locator("#outing-device-trigger"), input = devicePage.locator("[name=deviceCode]");
     const submit = devicePage.locator("#outing-device-form button");
@@ -217,36 +235,63 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     await input.fill(exampleCode);
     await submit.click();
     await statusWith("重试");
-    assert.equal(pairings,0);
+    assert.deepEqual(pairings,[]);
     await locked.setOffline(true);
     await submit.click();
     await statusWith("当前离线");
     await locked.setOffline(false);
-    await locked.unroute("**/assets/news/outings-profile.*.js");
+    stallDirect = true; relayReady = true;
     await submit.click();
-    await statusWith("重试");
+    await statusWith("未收到验证结果");
     assert.equal(await input.inputValue(),exampleCode);
-    assert.equal(pairings,1);
+    assert.deepEqual(pairings,[relay],"a lost response does not cause a second submission");
     await devicePage.evaluate(() => OutingProfile.mark({id:"place:unpaired",name:"验证前想去的地点"}, "want"));
     assert.equal(await devicePage.evaluate(() => OutingProfile.snapshot().pending.length),1);
-    serviceDown = false;
+    reply = "denied";
+    await submit.click();
+    await statusWith("设备码未通过");
+    reply = "busy";
+    await submit.click();
+    await statusWith("验证次数较多");
+    reply = "ok";
     await submit.click();
     await trigger.filter({hasText:"设备已验证"}).waitFor();
     await input.waitFor({state:"hidden"});
     await devicePage.waitForFunction(() => !OutingProfile.snapshot().pending.length);
+    assert(reads.length > 0 && reads.every(origin => origin === relay),"pending feedback follows verification over the working route");
+    stallDirect = false; directReady = true; relayReady = false;
     assert.equal(await devicePage.evaluate(code => Object.keys(localStorage).some(k=>localStorage.getItem(k)===code),exampleCode),false);
     await Promise.all([
-      devicePage.waitForRequest(r => r.url().includes("/api/outings/") &&
-        r.headers().authorization === "Bearer "+deviceToken),
+      devicePage.waitForResponse(r => new URL(r.url()).origin === direct && r.status() === 200 &&
+        r.request().headers().authorization === "Bearer "+deviceToken),
       devicePage.reload(),
     ]);
-    assert(authorizedReads>0);
-    assert.equal(pairings,2,"reopening uses the saved credential without another code");
+    assert(reads.includes(direct),"the verified device can reopen when the relay is down");
+    assert.deepEqual(pairings,[relay,relay,relay,relay],"one submission per click and none on reopening");
     revoked = true;
     await devicePage.evaluate(() => OutingProfile.sync(true));
     await trigger.filter({hasText:"验证设备以同步记录"}).click();
     assert(await input.isVisible(),"a rejected saved credential allows re-verification");
-    assert.equal(anonymousReads,0);
+    // A successful reachability check cannot guarantee that the POST reply arrives.
+    // A reload after that timeout should still favor the other route, with no replay.
+    revoked = false; relayReady = true; reply = "hang";
+    await devicePage.evaluate(() => {
+      const timer = window.setTimeout;
+      window.setTimeout = (fn,ms,...args) => timer(fn,ms > 8000 && ms <= 15000 ? 100 : ms,...args);
+    });
+    await input.fill(exampleCode);
+    await submit.click();
+    await statusWith("等待验证结果超时");
+    assert.equal(await input.inputValue(),exampleCode);
+    assert.deepEqual(pairings,[relay,relay,relay,relay,direct]);
+    reply = "ok";
+    await devicePage.reload({waitUntil:"domcontentloaded"});
+    await trigger.click();
+    await input.fill(exampleCode);
+    await submit.click();
+    await trigger.filter({hasText:"设备已验证"}).waitFor();
+    assert.deepEqual(pairings,[relay,relay,relay,relay,direct,relay]);
+    assert.equal(sectionRequests,0,"opening or submitting the form never downloads a separate section script");
     await locked.close();
     const home = await browser.newContext({...devices["iPhone 13"], serviceWorkers:"block"});
     await home.addInitScript(() => Object.defineProperty(navigator,"standalone",{value:true}));
@@ -258,9 +303,13 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     await homePage.locator('header a[data-view="local"]').click();
     for (const view of ["tonight","weekend"]) {
       await homePage.locator('[data-outing-mode="'+view+'"]').click();
-      const nav = await homePage.locator("#outing-nav").boundingBox();
-      const entry = await homeTrigger.boundingBox();
-      assert(entry && nav && Math.abs(entry.y-nav.y)<5 && entry.y+entry.height<400);
+      // Fragment navigation scrolls smoothly. Measure both controls in the same frame.
+      await homePage.waitForFunction(mode => {
+        const nav = document.querySelector("#outing-nav").getBoundingClientRect();
+        const entry = document.querySelector("#outing-device-trigger").getBoundingClientRect();
+        return document.querySelector('[data-outing-mode="'+mode+'"]').hasAttribute("aria-current") &&
+          entry.height > 0 && Math.abs(entry.y-nav.y)<5 && entry.y>=0 && entry.bottom<400;
+      },view);
       await homeTrigger.click();
       assert(await homePage.locator("[name=deviceCode]").isVisible());
       await homeTrigger.click();

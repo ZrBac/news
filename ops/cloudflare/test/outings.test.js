@@ -136,7 +136,10 @@ test("the two numeric codes enroll their existing devices and cannot read record
   }
   assert.equal((await call("device",{code:"012345"},null)).status,403);
   assert.equal((await call("device",{code:"012345"},"http://news.example.com")).status,403);
-  assert.equal((await call("device")).status,405);
+  const ready = await call("device",null,origin,{Authorization:""});
+  assert.equal(ready.status,200);
+  assert.deepEqual(await ready.json(),{status:"ready"});
+  assert.equal((await call("device",null,"https://other.example")).status,403);
   assert.equal((await call("device",{code:12345})).status,400);
   env.OUTING_DEVICE_HASHES=hash(otherDevice);
   assert.equal((await call("device",{code:"012345"})).status,503);
@@ -147,6 +150,7 @@ test("failed device checks have a shared cooldown across restarts without interr
   env.OUTING_DEVICE_ENROLLMENT = JSON.stringify([device,otherDevice].map(token => ({token,pinHash:hash(token+":012345")})));
   for (let i=0; i<5; i++) assert.equal((await call("device",{code:"000000"})).status,401);
   restart();
+  assert.deepEqual(await (await call("device")).json(),{status:"ready"});
   assert.equal((await call("device",{code:"012345"})).status,429);
   assert.equal((await call("profile")).status,200);
   data.set("deviceFailures",[Date.now()-16*60000]);

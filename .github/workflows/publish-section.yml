@@ -117,6 +117,7 @@ jobs:
       - name: Sync reading guide and build the site
         env:
           NEWS_REFRESH_ENDPOINT: ${{ vars.NEWS_REFRESH_ENDPOINT }}
+          NEWS_OUTING_RELAY_ORIGIN: ${{ vars.NEWS_OUTING_RELAY_ORIGIN }}
         run: |
           if [[ -s .cache/published/book.json ]]; then cp .cache/published/book.json news/guide/book.json; fi
           python scripts/sync_life_guide.py --published-fallback

@@ -1117,17 +1117,6 @@
   const devicePanel = $("#outing-device");
   const deviceForm = $("#outing-device-form");
   const deviceStatus = $("#outing-device-status");
-  async function loadOutingProfile() {
-    if (window.OutingProfile) return window.OutingProfile;
-    let timer;
-    try {
-      await Promise.race([
-        window.NewsSections.assetsFor("device"),
-        new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("timeout")), 10000); }),
-      ]);
-      return window.OutingProfile;
-    } finally { clearTimeout(timer); }
-  }
   function renderDeviceStatus() {
     const profile = window.OutingProfile;
     const paired = !!profile?.connected();
@@ -1155,16 +1144,26 @@
     const code = input.value.trim();
     if (!/^\d{6}$/.test(code)) { deviceStatus.textContent = "请输入 6 位数字设备码。"; return; }
     button.disabled = true;
-    deviceStatus.textContent = "正在验证设备…";
+    deviceStatus.textContent = "正在连接同步服务…";
     try {
-      const profile = await loadOutingProfile();
-      await profile.verifyDevice(code);
+      const profile = window.initOutingProfile();
+      await profile.verifyDevice(code, viaRelay => {
+        deviceStatus.textContent = viaRelay ? "已连接备用线路，正在核对设备码…" : "已连接，正在核对设备码…";
+      });
       input.value = "";
       if (!devicePanel.hidden && state.view === "local") deviceTrigger.focus({preventScroll:true});
     } catch (error) {
+      const messages = {
+        device_required: "设备码未通过，请核对这台设备的 6 位码后重试。",
+        busy: "验证次数较多，请稍后再试。",
+        forbidden: "同步服务未接受这个网页的来源，请从网站的正式入口打开。",
+        timeout: "连接同步服务超时，设备码已保留，可以重试。",
+        network: "未能连接同步服务，设备码已保留，可以重试。",
+        verification_timeout: "已连通，但等待验证结果超时。设备码已保留，再点验证会优先尝试另一条线路。",
+        verification_interrupted: "未收到验证结果，设备码已保留。点验证会优先尝试另一条线路。",
+      };
       deviceStatus.textContent = !navigator.onLine ? "当前离线，联网后可在这里验证设备。" :
-        error.message === "device_required" ? "设备码未通过，请核对后重试。" :
-        error.message === "busy" ? "验证次数较多，请稍后再试。" : "暂时连不上同步服务，请稍后在这里重试。";
+        messages[error.message] || "同步服务暂时无法处理验证，请稍后重试。";
     } finally { button.disabled = false; }
   });
   function render() {
@@ -1504,7 +1503,7 @@
     $("#date-trigger").setAttribute("aria-expanded", String(dateOpen));
     if (!toolView() && state.view !== "saved" && state.data?.toolOnly) state.data = null;
     if (state.view === "local") {
-      loadOutingProfile().then(profile => { if (state.view === "local") profile.sync(false); }).catch(() => {});
+      window.initOutingProfile().sync(false);
     } else {
       devicePanel.hidden = true;
       deviceTrigger.setAttribute("aria-expanded", "false");

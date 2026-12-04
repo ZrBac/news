@@ -733,7 +733,10 @@ class BuildTests(unittest.TestCase):
                 for name, extension in [('compat', 'js'), ('compat', 'css'), ('app', 'js'), ('pwa', 'js'), ('style', 'css'), ('favicon', 'svg')]:
                     match = re.search(r'/assets/news/' + name + r'\.[0-9a-f]{12}\.' + extension, homepage)
                     self.assertIsNotNone(match)
-                    self.assertEqual((output / match.group(0).lstrip('/')).read_bytes(), (ROOT / 'news/assets' / f'{name}.{extension}').read_bytes())
+                    expected = (ROOT / 'news/assets' / f'{name}.{extension}').read_bytes()
+                    if name == 'app':
+                        expected = (ROOT / 'news/assets/outings-profile.js').read_bytes() + b'\n' + expected
+                    self.assertEqual((output / match.group(0).lstrip('/')).read_bytes(), expected)
                 # Hourly news publications must not force a new application-shell update.
                 data.write_text(json.dumps({'articles': [], 'updatedAt': '2026-09-24T07:00:00Z'}))
                 subprocess.run([sys.executable, str(ROOT / 'scripts/build_news.py'), '--output', str(output)], check=True, capture_output=True)
@@ -753,11 +756,14 @@ class BuildTests(unittest.TestCase):
                 guide_source.write_bytes(original_guide)
                 cloud_endpoint = 'https://api.example.com/api/news-refresh'
                 site = 'https://reader.example.org'
-                env = dict(os.environ, NEWS_REFRESH_ENDPOINT=cloud_endpoint, NEWS_SITE_URL=site)
+                relay = 'https://sync.example.org'
+                env = dict(os.environ, NEWS_REFRESH_ENDPOINT=cloud_endpoint, NEWS_SITE_URL=site, NEWS_OUTING_RELAY_ORIGIN=relay)
                 command = [sys.executable, str(ROOT / 'scripts/build_news.py'), '--output', str(output)]
                 subprocess.run(command, check=True, capture_output=True, env=env)
                 self.assertIn(f'name="news-refresh-endpoint" content="{cloud_endpoint}"',
                               re.sub(r'\s+', ' ', (output / 'index.html').read_text()))
+                self.assertIn(f'name="news-outing-relay" content="{relay}"', (output / 'index.html').read_text())
+                self.assertNotIn('outings-profile.js', (output / 'index.html').read_text())
                 for path in ('index.html', 'games/index.html', 'guide/index.html', 'homes/index.html',
                              'guide/read/15/index.html', 'news.xml', 'sitemap.xml', 'robots.txt'):
                     page = (output / path).read_text()
@@ -769,6 +775,8 @@ class BuildTests(unittest.TestCase):
                 self.assertNotEqual(re.search(r'const APP_VERSION = "([^"]+)"',
                                               (output / 'sw.js').read_text()).group(1), app_version)
                 env['NEWS_REFRESH_ENDPOINT'] = 'https://user:secret@example.com/api/news-refresh'
+                self.assertNotEqual(subprocess.run(command, capture_output=True, env=env).returncode, 0)
+                env.update(NEWS_REFRESH_ENDPOINT=cloud_endpoint, NEWS_OUTING_RELAY_ORIGIN='http://sync.example.org')
                 self.assertNotEqual(subprocess.run(command, capture_output=True, env=env).returncode, 0)
         finally:
             guide_source.write_bytes(original_guide)

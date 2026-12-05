@@ -2,6 +2,7 @@
 import { siteOrigin } from "./site.js";
 const WEATHER = "https://api.open-meteo.com/v1/forecast?latitude=30.27&longitude=120.02&current=temperature_2m,precipitation,weather_code,wind_speed_10m,is_day&hourly=precipitation_probability,precipitation,wind_speed_10m,weather_code&forecast_days=2&timezone=Asia%2FShanghai";
 const EXCLUDED = /博物[馆院]|亲子|研学|观赛|演唱会|攀岩|抱石|滑冰|溜冰|冰场|PARTYDAY|自然造物|茑屋/i;
+const FULL_DAY_MINUTES = 8 * 60;
 const compact = (v, n = 600) => typeof v === "string" ? v.trim().slice(0, n) : "";
 const localTime = now => new Date(now + 8 * 3600000).toISOString().slice(0, 16);
 
@@ -69,7 +70,7 @@ async function getJSON(url, timeout, init = {}, source = "source") {
 export function inputValid(input) {
   return input && typeof input === "object" && !Array.isArray(input) &&
     Object.keys(input).every(k => ["minutes", "setting", "note", "previous"].includes(k)) &&
-    [30, 60, 120, 240].includes(input.minutes) && ["auto", "home", "outside"].includes(input.setting) &&
+    [30, 60, 120, 240, FULL_DAY_MINUTES].includes(input.minutes) && ["auto", "home", "outside"].includes(input.setting) &&
     typeof input.note === "string" && input.note.length <= 300 &&
     Array.isArray(input.previous) && input.previous.length <= 6 && input.previous.every(v => typeof v === "string" && v.length <= 120);
 }
@@ -148,10 +149,10 @@ export function adviceIssues(answer, candidates, input, timing, weather) {
 
 const object = properties => ({type: "object", properties, required: Object.keys(properties), additionalProperties: false});
 const string = {type: "string"};
-function schema(candidates) {
+function schema(candidates, minutes) {
   return object({intro: string, ideas: {type: "array", minItems: 3, maxItems: 3, items: object({
     id: {type: "string", enum: candidates.map(p => p.id)}, title: string, reason: string,
-    minutes: {type: "integer", minimum: 5, maximum: 240},
+    minutes: {type: "integer", minimum: 5, maximum: minutes},
     steps: {type: "array", minItems: 2, maxItems: 3, items: string}, outcome: string,
   })}});
 }
@@ -182,13 +183,14 @@ export async function generateAdvice(env, input, now = Date.now(), {timeoutMs = 
   if (packet.schema !== 1 || !Array.isArray(packet.candidates)) throw new Error("context_unavailable");
   if (profile.schema !== 1 || !Array.isArray(profile.records)) throw new Error("context_unavailable");
   const hour = Number(localTime(now).slice(11, 13));
-  const minutes = input.setting === "auto" && (hour >= 21 || hour < 6) ? Math.min(input.minutes, 40) : input.minutes;
+  const fullDay = input.minutes === FULL_DAY_MINUTES;
+  const minutes = !fullDay && input.setting === "auto" && (hour >= 21 || hour < 6) ? Math.min(input.minutes, 40) : input.minutes;
   const weather = weatherContext(weatherData, now, minutes);
   const candidates = selectCandidates(packet, profile, input, weather, now);
   if (candidates.length < 3) throw new Error("context_unavailable");
   const timing = timeContext(now, minutes);
   const payload = {model: "gpt-6-luna", store: false, reasoning: {effort: "low"}, max_output_tokens: 2400,
-    instructions: INSTRUCTIONS,
+    instructions: fullDay ? INSTRUCTIONS + "\n用户选择了“一天”，可用时间最多8小时。白天给三个可分别采用的一日方案，每个围绕一个候选分段安排，给用餐、休息和往返留时间。若起步已晚，在开头说明今晚适合做到哪一步，给睡眠留足时间。" : INSTRUCTIONS,
     input: JSON.stringify({time:timing, minutes, setting: input.setting,
       note: input.note, previous: input.previous, weather,
       selection:{requiredOutings:input.setting === "outside" ? Math.min(3, candidates.filter(p => p.setting !== "home").length) : 0},
@@ -197,7 +199,7 @@ export async function generateAdvice(env, input, now = Date.now(), {timeoutMs = 
         sharedNoteContext:suggestionContext(profile.settings)},
       wanted: profile.records.filter(r => r.status === "want").slice(0, 30).map(r => ({id: r.id, title: compact(r.title, 120)})),
       candidates}),
-    text: {format: {type: "json_schema", name: "outing_now", strict: true, schema: schema(candidates)}},
+    text: {format: {type: "json_schema", name: "outing_now", strict: true, schema: schema(candidates, minutes)}},
   };
   let answer, issues = [];
   const deadline = Date.now() + timeoutMs;

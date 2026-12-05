@@ -3,11 +3,11 @@ import assert from "node:assert/strict";
 import worker, {NewsCoordinator, OutingAdviceJob} from "../src/worker.js";
 
 const NOW = Date.parse("2026-11-08T06:00:00Z");
-const input = {minutes:240,setting:"outside",note:"雨天自驾 赏秋",previous:[]};
+const input = {minutes:480,setting:"outside",note:"雨天自驾 赏秋",previous:[]};
 const candidates = ["craft","sewing","gallery"].map(id=>({id:"place:"+id,name:id,setting:"indoor",group:"rainy",
   checkedAt:new Date(NOW).toISOString(),sources:[{label:"来源",url:"https://example.com/"+id}]}));
 const answer = {intro:"可以先核对室内备选的开放情况。",ideas:candidates.map(p=>({id:p.id,title:p.name,reason:"雨天室内备选。",
-  minutes:120,steps:["先核实当天营业与预约。","确认后再出发。"],outcome:"一段体验"}))};
+  minutes:420,steps:["先核实当天营业与预约。","安排午餐和休息，体验结束后返程。"],outcome:"一段体验"}))};
 const output = {status:"completed",output:[{type:"message",content:[{type:"output_text",text:JSON.stringify(answer)}]}]};
 const id="ab".repeat(16);
 function fixture(t) {
@@ -33,11 +33,12 @@ function fixture(t) {
 }
 
 test("an accepted job survives lost acknowledgements, duplicate POSTs and reopening without a second generation",async t=>{
-  const h=fixture(t);let calls=0,release,started;
+  const h=fixture(t);let calls=0,release,started,payload;
   const ready=new Promise(r=>{started=r;});
-  t.mock.method(globalThis,"fetch",async url=>{
+  t.mock.method(globalThis,"fetch",async (url,init)=>{
     if(url.includes("outing-now.json"))return Response.json({schema:1,candidates});
     if(url.includes("open-meteo"))return new Response("",{status:503});
+    payload=JSON.parse(init.body);
     calls++;started();return new Promise(r=>{release=()=>r(Response.json(output));});
   });
   assert.equal((await h.call("GET")).status,404,"read-only recovery must not create or charge for a job");
@@ -49,6 +50,8 @@ test("an accepted job survives lost acknowledgements, duplicate POSTs and reopen
   assert.equal(h.stores.get("outing-advice").get("advicePermit").leases.length,1);
   assert.equal((await h.call("POST",{...input,note:"不同条件"})).status,409);
   const generation=h.job().alarm();await ready;
+  assert.equal(JSON.parse(payload.input).minutes,480);
+  assert.equal(payload.text.format.schema.properties.ideas.items.properties.minutes.maximum,480);
   const running=await (await h.call("GET")).json();
   assert.equal(running.status,"running");assert.equal(running.stage,"generating");
   assert.equal((await h.call()).status,202,"replaying the same accepted request just returns its state");
@@ -57,6 +60,8 @@ test("an accepted job survives lost acknowledgements, duplicate POSTs and reopen
   release();await generation;h.restart();
   const result=await (await h.call("GET")).json();
   assert.equal(result.status,"ok");assert.equal(result.result.ideas.length,3);
+  assert.equal(result.result.time.windowEnd,"2026-11-08T22:00+08:00");
+  assert(result.result.ideas.every(idea=>idea.minutes===420));
   assert.equal(result.input,undefined);assert.equal(result.lease,undefined);
   assert.equal(JSON.stringify(result).includes("test-only"),false);
   assert.equal((await h.call()).status,200);

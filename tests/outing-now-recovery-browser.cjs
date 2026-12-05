@@ -9,7 +9,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
   let context, mode="pending", calls=0, reads=0, latest;
   const errors=[], jobs=new Map();
   const answer={schema:1,status:"ok",contextVersion:3,generatedAt:new Date().toISOString(),intro:"练一次速写，留下作品。",weather:null,
-    ideas:["速写","阅读","整理照片"].map((title,i)=>({id:"event:practice-"+i,title,reason:"下次可以接着做。",minutes:25,
+    ideas:["速写","阅读","整理照片"].map((title,i)=>({id:"event:practice-"+i,title,reason:"分段完成，途中留时间休息。",minutes:390,
       steps:["拿出材料。","写下今天的收获。"],outcome:"一条记录",setting:"home",sources:[]}))};
   const completed=()=>({schema:1,status:"ok",result:structuredClone(answer)});
   async function start() {
@@ -35,10 +35,14 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
   try {
     let page=await start();
     await page.locator("#outing-now > summary").click();
-    await page.locator("#outing-now-minutes").selectOption("30");
+    await page.locator("#outing-now-minutes").selectOption({label:"一天"});
     await page.locator("#outing-now-setting").selectOption("home");
     await page.locator("#outing-now-note").fill("今晚想画画，明天继续");
-    await page.locator("#outing-now-submit").click();
+    const [submitted] = await Promise.all([
+      page.waitForRequest(r => r.method() === "POST" && new URL(r.url()).pathname.startsWith("/api/outings/now/jobs/")),
+      page.locator("#outing-now-submit").click(),
+    ]);
+    assert.equal(submitted.postDataJSON().minutes,480);
     await page.waitForFunction(()=>document.querySelector("#outing-now-status").textContent.includes("已提交"));
     const first=latest;
     await page.locator("#outing-now > summary").click();
@@ -55,7 +59,8 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     page=await start();
     await page.waitForSelector(".outing-now-ideas > li");
     assert.equal(await page.locator("#outing-now-note").inputValue(),"今晚想画画，明天继续");
-    assert.equal(await page.locator("#outing-now-minutes").inputValue(),"30");
+    assert.equal(await page.locator("#outing-now-minutes").inputValue(),"480");
+    assert.match(await page.locator(".outing-now-ideas .trip-kind").first().innerText(),/6 小时 30 分钟/);
     assert.equal(await page.locator("#outing-now-setting").inputValue(),"home");
     assert.equal(calls,1,"closing the entire browser resumes GET, not a second paid POST");
     assert(reads>0);assert.match(await page.locator("#outing-now-status").innerText(),/整理好了/);

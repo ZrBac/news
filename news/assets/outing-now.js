@@ -18,7 +18,8 @@
       typeof p.id === "string" && typeof p.reason === "string" && Number.isFinite(p.minutes) && Array.isArray(p.steps) &&
       p.steps.every(s => typeof s === "string") && typeof p.outcome === "string" && Array.isArray(p.sources) &&
       p.sources.every(s => s && typeof s.url === "string"));
-  const validDraft = draft => ["30","60","120","240"].includes(draft?.minutes) &&
+  const durations = Array.from($("#outing-now-minutes").options, option => option.value);
+  const validDraft = draft => durations.includes(draft?.minutes) &&
     ["auto","home","outside"].includes(draft.setting) && typeof draft.note === "string" && draft.note.length <= 300;
   const validAttempt = value => typeof value?.id === "string" && Number.isFinite(Date.parse(value.startedAt)) &&
     ["pending","ok","cancelled","timeout","busy","unavailable","paused","disconnected","not_submitted"].includes(value.outcome);
@@ -35,6 +36,11 @@
   function endpoint() {
     try { const u = new URL($('meta[name="news-refresh-endpoint"]').content); u.pathname = "/api/outings/now"; return u.href; } catch (_) { return ""; }
   }
+  function durationText(minutes) {
+    if (minutes < 60) return minutes + " 分钟";
+    const hours = Math.floor(minutes / 60), rest = minutes % 60;
+    return hours + " 小时" + (rest ? " " + rest + " 分钟" : "");
+  }
   function draw() {
     if (!saved) return;
     results.hidden = false;
@@ -44,7 +50,7 @@
     results.innerHTML = `${legacy ? '<details class="tonight-details"><summary>查看上次建议（按旧规则生成，建议重新获取）</summary>' : ""}<p class="trip-note">${esc(time(saved.generatedAt))} 生成（北京时间）${age > 30 * 60000 ? " · 上次建议，时间和天气可能已变化" : ""}</p>
       <p class="outing-now-intro">${esc(saved.intro)}</p>
       <ol class="outing-now-ideas">${saved.ideas.map((p, i) => `<li>
-        <span class="trip-kind">${p.setting === "home" ? "在家" : "出门参考"} · 约 ${esc(p.minutes)} 分钟${p.setting !== "home" ? "（含往返）" : ""}</span>
+        <span class="trip-kind">${p.setting === "home" ? "在家" : "出门参考"} · 约 ${esc(durationText(p.minutes))}${p.setting !== "home" ? "（含往返）" : ""}</span>
         <h3>${esc(p.title)}</h3><p>${esc(p.reason)}</p>
         <p class="outing-now-first"><strong>先做：</strong>${esc(p.steps[0])}</p>
         <details class="tonight-details"><summary>接下来怎么做</summary>

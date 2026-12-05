@@ -165,6 +165,20 @@ test("rain does not turn an explicit half-day outing into home projects when ind
   assert(!adviceIssues({...answer,ideas:[{...answer.ideas[0],id:outside[0].id},...answer.ideas.slice(1)]},limited,request,timeContext(noon,240)).length);
 });
 
+test("a full-day choice keeps its eight-hour window even in late automatic mode",async t=>{
+  const {env}=fixture(), late=Date.parse("2026-11-06T14:00:00Z");
+  t.mock.method(globalThis,"fetch",async url=>{
+    if(url.includes("outing-now.json"))return Response.json(packet);
+    if(url.includes("open-meteo"))return new Response("",{status:503});
+    return Response.json(modelResponse(answer));
+  });
+  const normal=await generateAdvice(env,input,late);
+  assert.equal(normal.time.windowEnd,"2026-11-06T22:40+08:00");
+  const day=await generateAdvice(env,{...input,minutes:480},late);
+  assert.equal(day.time.windowEnd,"2026-11-07T06:00+08:00");
+  assert(day.ideas.every(p=>p.setting==="home"));
+});
+
 test("a noon answer claiming it is evening is corrected using the same clock and outing choices",async t=>{
   const {env}=fixture(), noon=Date.parse("2026-11-08T05:17:00Z");
   const request={minutes:240,setting:"outside",note:"雨天自驾",previous:[]};

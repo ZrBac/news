@@ -47,6 +47,8 @@ function harness(t, initial = {}) {
       if (h.fail === "health") return new Response("", { status: 502 });
       return Response.json({ updatedAt: h.updatedAt, newsCheckedAt:h.newsCheckedAt });
     }
+    if (url === "https://api.github.com/repos/ZrBac/news/actions/runs/456")
+      return Response.json(h.outingRun || {id:456,status:"queued"});
     assert(
       url.startsWith(
         "https://api.github.com/repos/ZrBac/news/actions/workflows/news.yml/",
@@ -58,6 +60,7 @@ function harness(t, initial = {}) {
       assert.deepEqual(JSON.parse(options.body), h.expectedDispatch);
       assert(stored.has("request"), "cooldown must be durable before dispatch");
       if (h.fail === "dispatch") throw new Error("timeout");
+      if (h.expectedDispatch.return_run_details) return Response.json({workflow_run_id:456});
       return new Response(null, { status: 204 });
     }
     assert.equal(new URL(url).searchParams.get("branch"), "main");
@@ -361,7 +364,7 @@ test("outing refresh bypasses a fresh publication and survives restart with its 
   const h = harness(t, {request:{requestedAt:NOW, baselineAt:iso(NOW-HOUR),scope:"news"}});
   h.updatedAt = iso(NOW);
   h.runs = [{id:123,status:"completed",conclusion:"success",created_at:iso(NOW-60_000)}];
-  h.expectedDispatch = {ref:"main",inputs:{news_mode:"skip",refresh_outings:"true"}};
+  h.expectedDispatch = {ref:"main",return_run_details:true,inputs:{news_mode:"skip",refresh_outings:"true"}};
   const call = async () => (await h.public(undefined,{body:JSON.stringify({scope:"outings"})})).json();
   assert.equal((await call()).status,"running");
   assert.equal(h.dispatches,1);
@@ -382,10 +385,38 @@ test("outing search does not claim an ordinary active run as its requested re-se
 
 test("parallel outing searches dispatch once and reject unsupported scopes", async t => {
   const h=harness(t);
-  for(const body of ['null','[]','{"scope":"other"}','{"scope":"outings","ref":"other"}'])
+  for(const body of ['null','[]','{"scope":"other"}','{"scope":"outings","ref":"other"}','{"scope":"outings","requestId":"oops"}'])
     assert.equal((await h.public(undefined,{body})).status,400);
-  h.expectedDispatch={ref:"main",inputs:{news_mode:"skip",refresh_outings:"true"}};
+  h.expectedDispatch={ref:"main",return_run_details:true,inputs:{news_mode:"skip",refresh_outings:"true"}};
   const requests=await Promise.all([h.public(undefined,{body:'{"scope":"outings"}'}),h.public(undefined,{body:'{"scope":"outings"}'})]);
   assert.deepEqual(await Promise.all(requests.map(r=>r.json().then(r=>r.status))),["running","cooldown"]);
+  assert.equal(h.dispatches,1);
+});
+
+test("weekend progress is pinned to its dispatch across restarts, newer publications and repeated submissions",async t=>{
+  const h=harness(t), requestId="ab".repeat(16);
+  const status=async()=> (await h.public("/api/news-refresh/status?scope=outings",{method:"GET",body:undefined})).json();
+  const submit=async()=> (await h.public(undefined,{body:JSON.stringify({scope:"outings",requestId})})).json();
+  h.expectedDispatch={ref:"main",return_run_details:true,inputs:{news_mode:"skip",refresh_outings:"true"}};
+  assert.equal((await status()).status,"idle");
+  assert.equal((await submit()).runId,456);
+  h.restart();
+  h.runs=[{id:999,status:"completed",conclusion:"success",created_at:iso(NOW+1000)}];
+  assert.deepEqual(await status(),{runId:456,requestId,requestedAt:NOW,baselineAt:h.updatedAt,status:"running",queued:true});
+  h.outingRun={id:456,status:"completed",conclusion:"failure"};
+  assert.equal((await status()).status,"failed");
+  assert.equal((await submit()).status,"failed");
+  assert.equal(h.dispatches,1);
+});
+
+test("an uncertain weekend dispatch does not claim another run or dispatch twice",async t=>{
+  const h=harness(t), requestId="cd".repeat(16);
+  h.expectedDispatch={ref:"main",return_run_details:true,inputs:{news_mode:"skip",refresh_outings:"true"}};
+  h.fail="dispatch";
+  assert.equal((await h.public(undefined,{body:JSON.stringify({scope:"outings",requestId})})).status,503);
+  h.restart();h.fail=null;
+  h.runs=[{id:777,status:"in_progress",created_at:iso(NOW+1000)}];
+  assert.equal((await h.result("outing-status")).status,"unconfirmed");
+  assert.equal((await (await h.public(undefined,{body:JSON.stringify({scope:"outings",requestId})})).json()).status,"unconfirmed");
   assert.equal(h.dispatches,1);
 });

@@ -2745,177 +2745,211 @@
       try { localStorage.setItem(outingRefreshKey, JSON.stringify(outingRefreshJob)); } catch (_) {}
     }
   }
+  const outingWaitLimit = 20 * 60000, outingConfirmationLimit = 2 * 60000;
+  const outingExpired = job => Date.now() - job.startedAt >= outingWaitLimit;
+  function stopOutingWait() {
+    outingProgress("已停止等待，暂未读到这次的新推荐。你的建议已保留，可以重新找一批。", "failed");
+    $("#refresh-outings").textContent = "重新找一批";
+  }
   function finishOutingRefresh(data, job) {
-    const trip = data?.editorial?.trip;
+    const trip = data?.editorial?.trip, updated = Date.parse(trip?.updatedAt);
     const applied = !job.suggestionStamp || Date.parse(trip?.suggestionAppliedAt) >= Date.parse(job.suggestionStamp);
-    if (trip?.status !== "ok" || Date.parse(data.updatedAt) <= job.baseline || Date.parse(trip.updatedAt) <= job.tripBaseline || !applied) return false;
-    if (data !== state.data) showData(data);
+    if (trip?.status !== "ok" || !(Date.parse(data.updatedAt) > job.baseline && updated > job.tripBaseline) ||
+        updated < (job.requestedAt || job.startedAt) - 5000 || !applied) return false;
+    if (data !== state.data && (!data.toolOnly || !state.data || state.data.toolOnly)) showData(data);
     $("#load-notice").hidden = true;
     outingProgress(`已重新检索并筛选，${formatTime(trip.updatedAt)} 更新；合适的现有选择也会保留。`, "done");
     return true;
   }
-  function resumeOutingRefresh() {
-    if (refreshing || loading || toolJob || readerJob || pendingView || document.hidden || !navigator.onLine || state.view !== "local" ||
-        state.outingMode === "tonight" || outingRefreshJob?.stage !== "pending" || Date.now() - outingProgressChecked < 15000) return;
-    // Resume only status/data reads. Returning to the page never submits another search.
-    refresh("outings", outingRefreshJob);
+  async function readOutingPublication(job) {
+    if (finishOutingRefresh(state.data, job)) return true;
+    const meta = await requestJSON("/data/status.json?outings=" + Date.now(), {cache:"no-store"}, 5000).catch(() => null);
+    const publishedAt = Date.parse(meta?.updatedAt);
+    if (Number.isFinite(publishedAt) ? publishedAt <= job.baseline : !job.readyAt) return false;
+    if (meta?.sections?.weekend && meta.sections.weekend === state.data?.sections?.weekend && state.data.editorial?.trip) return false;
+    const data = (!state.data || state.data.toolOnly) && toolManifest(meta) && hasOutingPackets(meta)
+      ? {...meta, toolOnly:true, articles:[], sources:[]} : await fetchData(false, true);
+    await window.NewsSections.prepare(hasOutingPackets(data) ? "weekend" : "local", data, requestJSON);
+    return finishOutingRefresh(data, job);
   }
-  async function refresh(scope = "news", resume = null) {
+  function resumeOutingRefresh() {
+    if (refreshing || loading || toolJob || readerJob || pendingView || document.hidden || state.view !== "local" ||
+        state.outingMode === "tonight" || outingRefreshJob?.stage !== "pending" || Date.now() - outingProgressChecked < 15000) return;
+    if (navigator.onLine) refreshOutings();
+    else if (outingExpired(outingRefreshJob)) stopOutingWait();
+  }
+  function matchesOutingSearch(job, result) {
+    if (job.requestId) return result.requestId === job.requestId;
+    if (job.runId) return result.runId === job.runId;
+    // Older tabs stored only their start time. Never adopt an unrelated search.
+    return Number.isFinite(result.requestedAt) && Math.abs(result.requestedAt - job.startedAt) < outingConfirmationLimit;
+  }
+  function unconfirmedOuting() {
+    outingProgress("后台没有确认这次检索已启动。你的建议已保留，可以重新找一批。", "failed");
+  }
+  async function followOutingSearch(job) {
+    const button = $("#refresh-outings");
+    while (true) {
+      // A publication can arrive while the status service is unreachable or the phone is asleep.
+      try { if (await readOutingPublication(job)) return; } catch (_) {}
+      if (outingExpired(job)) return stopOutingWait();
+      const result = await window.OutingProfile.refreshRequest(requestJSON, {cache:"no-store", credentials:"omit"}, 7000);
+      if (outingExpired(job)) return stopOutingWait();
+      if (!matchesOutingSearch(job, result) || !["running","ready","failed"].includes(result.status)) {
+        if (Date.now() - job.startedAt >= outingConfirmationLimit) return unconfirmedOuting();
+        button.textContent = "正在确认…";
+        outingProgress("正在确认后台是否收到这次检索请求。");
+      } else if (result.status === "failed") {
+        outingProgress("本次检索或发布未成功，你的建议和现有推荐已保留，可以重新找一批。", "failed");
+        return;
+      } else if (result.status === "ready") {
+        job.readyAt ||= Date.now();
+        if (Date.now() - job.readyAt >= 60000) {
+          outingProgress("本次检索已结束，暂未读到采用这次条件的新推荐。现有选择和建议已保留，可以重新找一批。", "idle");
+          return;
+        }
+        button.textContent = "正在读取结果…";
+        outingProgress("后台检索已结束，正在读取已发布的周末推荐。");
+      } else {
+        job.accepted = true;
+        job.requestedAt = result.requestedAt;
+        job.runId = result.runId;
+        const minutes = Math.floor(Math.max(0, Date.now() - job.startedAt) / 60000);
+        const label = result.queued ? "排队中" : "检索中";
+        button.textContent = label;
+        outingProgress(`${label}，${minutes ? "已等待 " + minutes + " 分钟。" : "请求已确认。"}可以离开此页，回来后会继续查结果。`);
+      }
+      await new Promise(resolve => setTimeout(resolve, Math.min(6000, Math.max(0, job.startedAt + outingWaitLimit - Date.now()))));
+    }
+  }
+  function refreshBusy(value) {
+    refreshing = value;
+    $("#refresh-news").disabled = $("#refresh-outings").disabled = loading || refreshing;
+  }
+  async function refreshOutings() {
     if (refreshing || loading) return;
-    const outings = scope === "outings";
-    if (outings && outingRefreshJob?.stage === "pending") resume = outingRefreshJob;
-    const button = $(outings ? "#refresh-outings" : "#refresh-news");
-    const notice = $(outings ? "#outing-refresh-notice" : "#refresh-notice");
+    const button = $("#refresh-outings"), notice = $("#outing-refresh-notice");
+    let job = outingRefreshJob?.stage === "pending" ? outingRefreshJob : null;
     if (!navigator.onLine) {
-      if (outings && !resume) saveOutingSuggestion();
-      notice.textContent = outings ? resume ? "当前离线，上次检索进度已保留；联网后继续查询。" : "当前离线，建议会先保存在本机；联网后再重新检索。" : "当前离线，可继续阅读已缓存的资讯；联网后再刷新。";
+      if (job && outingExpired(job)) return stopOutingWait();
+      if (!job) saveOutingSuggestion();
+      notice.textContent = job ? "当前离线，上次检索进度已保留；联网后继续查询。" : "当前离线，建议会先保存在本机；联网后再重新检索。";
       notice.hidden = false;
       return;
     }
-    refreshing = true;
-    $("#refresh-news").disabled = $("#refresh-outings").disabled = true;
-    button.textContent = outings ? resume ? "正在查进度…" : "正在同步…" : "正在刷新…";
+    refreshBusy(true);
     notice.hidden = false;
     delete notice.dataset.syncPending;
-    notice.textContent = "正在请求更新…";
-    const endpoint =
-      document.querySelector('meta[name="news-refresh-endpoint"]')?.content ||
-      "https://news-refresh.944052796.workers.dev/api/news-refresh";
-    let baseline = resume ? resume.baseline : Date.parse(state.data?.updatedAt || "") || 0;
-    const tripBaseline = resume ? resume.tripBaseline : Date.parse(state.data?.editorial?.trip?.updatedAt || "") || 0;
     try {
-      let result = {status:"running"};
-      if (outings && !resume) {
+      if (!job) {
         outingRefreshJob = null;
         try { localStorage.removeItem(outingRefreshKey); } catch (_) {}
         saveOutingSuggestion();
+        button.textContent = "正在同步…";
         notice.textContent = "正在同步建议和反馈，最多等待 30 秒…";
         await window.OutingProfile.sync(true);
-        if (window.OutingProfile.snapshot().pending.length) {
+        const profile = window.OutingProfile.snapshot();
+        if (profile.pending.length) {
           notice.dataset.syncPending = "true";
           notice.textContent = window.OutingProfile.status() + " 同步完成后可再点“重新找一批”。";
           return;
         }
-        outingRefreshJob = {schema:1, stage:"pending", startedAt:Date.now(), baseline, tripBaseline,
-          suggestionStamp:window.OutingProfile.snapshot().settings?.weekendNoteUpdatedAt || "", accepted:false, message:""};
-        // Persist before POST: an interrupted acknowledgement must not cause a
-        // second search when the page is reopened.
+        const requestId = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, "0")).join("");
+        job = outingRefreshJob = {schema:1, stage:"pending", requestId, startedAt:Date.now(), accepted:false,
+          baseline:Date.parse(state.data?.updatedAt) || 0, tripBaseline:Date.parse(state.data?.editorial?.trip?.updatedAt) || 0,
+          suggestionStamp:profile.settings?.weekendNoteUpdatedAt || "", message:""};
         outingProgress("建议已同步，正在提交检索请求…");
         button.textContent = "正在提交…";
-      }
-      if (!resume) result = await requestJSON(
-        endpoint,
-        {
-          method: "POST",
-          credentials: "omit",
-          headers: {
-            "Content-Type": "application/json",
-            "X-News-Refresh": "1",
-          },
-          body: JSON.stringify(outings ? {scope:"outings"} : {}),
-        },
-        outings ? 25000 : 90000,
-      );
-      if (result.status === "fresh" || result.status === "cooldown") {
-        if (outings) {
+        const result = await window.OutingProfile.refreshRequest(requestJSON, {method:"POST", credentials:"omit",
+          headers:{"Content-Type":"application/json","X-News-Refresh":"1"}, body:JSON.stringify({scope:"outings", requestId})}, 25000);
+        if (["fresh","cooldown"].includes(result.status)) {
           outingProgress(`刚提交过检索，请约 ${Math.max(1, Math.ceil((result.retryAfter || 900) / 60))} 分钟后再试；现有推荐仍可查看。`, "idle");
           return;
         }
+        if (result.status === "busy") {
+          outingProgress("已有更新正在运行，完成后可再点“重新找一批”；保存的建议会用于下一轮筛选。", "idle");
+          return;
+        }
+        if (!matchesOutingSearch(job, result)) throw new Error("unconfirmed");
+        job.accepted = result.status === "running" || result.status === "ready";
+        job.requestedAt = result.requestedAt;
+        job.runId = result.runId;
+        job.baseline = Math.max(job.baseline, Date.parse(result.baselineAt) || 0);
+      }
+      button.textContent = "正在查进度…";
+      outingProgress("正在核对上次检索结果…");
+      await followOutingSearch(job);
+    } catch (error) {
+      if (job && outingExpired(job)) stopOutingWait();
+      else if (job && !job.accepted && error.name === "HTTPError" && error.status === 429)
+        outingProgress("检索请求较多，请稍等一分钟后再试；建议已保留。", "idle");
+      else if (job && !job.accepted && Date.now() - job.startedAt >= outingConfirmationLimit) unconfirmedOuting();
+      else if (job) outingProgress("暂时无法读取检索进度，你的建议和请求记录已保留，可点“查看进度”。");
+      else outingProgress("暂时无法同步建议，内容已保存在本机，请稍后再试。");
+    } finally {
+      refreshBusy(false);
+      button.textContent = outingRefreshJob?.stage === "pending" ? "查看进度" : "重新找一批";
+      outingProgressChecked = Date.now();
+    }
+  }
+  async function refreshNews() {
+    if (refreshing || loading) return;
+    const button = $("#refresh-news"), notice = $("#refresh-notice");
+    notice.hidden = false;
+    if (!navigator.onLine) {
+      notice.textContent = "当前离线，可继续阅读已缓存的资讯；联网后再刷新。";
+      return;
+    }
+    refreshBusy(true);
+    button.textContent = "正在刷新…";
+    notice.textContent = "正在请求更新…";
+    const endpoint = document.querySelector('meta[name="news-refresh-endpoint"]')?.content ||
+      "https://news-refresh.944052796.workers.dev/api/news-refresh";
+    let baseline = Date.parse(state.data?.updatedAt) || 0;
+    try {
+      let result = await requestJSON(endpoint, {method:"POST", credentials:"omit",
+        headers:{"Content-Type":"application/json","X-News-Refresh":"1"}, body:"{}"}, 90000);
+      if (result.status === "fresh" || result.status === "cooldown") {
         const loaded = await load({reader:true});
         notice.textContent = loaded
           ? "已重新读取已发布的资讯。为避免重复抓取，后台刷新最多每 15 分钟触发一次。"
           : "后台近期已有刷新请求，但当前未能读取最新资讯，请稍后重试。";
         return;
       }
-      if (result.status === "busy") {
-        if (outings) outingProgress("已有更新正在运行，完成后可再点“重新找一批”；保存的建议会用于下一轮筛选。", "idle");
-        else notice.textContent = "后台正在检查更新，请稍后再试。";
-        return;
-      }
+      if (result.status === "busy") { notice.textContent = "后台正在检查更新，请稍后再试。"; return; }
       if (result.status !== "running") throw new Error("Refresh unavailable");
-      baseline = Math.max(baseline, Date.parse(result.baselineAt || "") || 0);
-      if (outings) {
-        outingProgressChecked = Date.now();
-        outingRefreshJob.baseline = baseline;
-        if (!resume) outingRefreshJob.accepted = true;
-        button.textContent = "正在重新检索…";
-        if (finishOutingRefresh(state.data, outingRefreshJob)) return;
-      }
-      const deadline = outings ? outingRefreshJob.startedAt + 1200000 : Date.now() + 180000;
-      let first = true;
-      while (first || Date.now() < deadline) {
-        const elapsed = outings ? Math.max(0, Math.floor((Date.now() - outingRefreshJob.startedAt) / 1000)) : 0;
-        const elapsedText = `${elapsed >= 60 ? Math.floor(elapsed / 60) + " 分 " : ""}${elapsed % 60} 秒`;
-        if (outings) button.textContent = `检索中 · ${elapsedText}`;
-        const progress =
-          result.status === "ready"
-            ? "发布已完成，正在读取最新内容…"
-            : outings ? `正在重新检索和筛选，已等待 ${elapsedText}。通常需要几分钟；可以离开此页，回来后会继续查结果。` : "正在采集和发布，通常需要几分钟；排队时可能更久。";
-        if (outings) outingProgress(progress);
-        else notice.textContent = progress;
-        if (!first || !resume) await new Promise((resolve) => setTimeout(resolve, 5000));
-        result = await requestJSON(
-          endpoint + "/status",
-          { credentials: "omit", cache: "no-store" },
-          15000,
-        );
-        // The raw news edition can be live while summaries are still being written.
+      baseline = Math.max(baseline, Date.parse(result.baselineAt) || 0);
+      const deadline = Date.now() + 180000;
+      while (Date.now() < deadline) {
+        notice.textContent = result.status === "ready" ? "发布已完成，正在读取最新内容…" : "正在采集和发布，通常需要几分钟；排队时可能更久。";
+        await new Promise(resolve => setTimeout(resolve, 5000));
+        result = await requestJSON(endpoint + "/status", {credentials:"omit",cache:"no-store"}, 15000);
         let newsPublished = false;
-        if (!outings && result.status === "running") {
+        if (result.status === "running") {
           try {
             const version = await requestJSON("/data/status.json", {cache:"no-cache"}, 4000);
             newsPublished = Date.parse(version.newsCheckedAt) > baseline;
           } catch (_) {}
         }
-        if (result.status === "ready" || newsPublished || outings && (result.status === "failed" || first && resume)) {
-          const data = await fetchData(false, outings);
-          if (outings) await window.NewsSections.prepare(hasOutingPackets(data) ? "weekend" : "local", data, requestJSON);
-          if (outings && finishOutingRefresh(data, outingRefreshJob)) return;
+        if (result.status === "ready" || newsPublished) {
+          const data = await fetchData(false);
           if (Date.parse(data.updatedAt) > baseline && (!newsPublished || Date.parse(data.newsCheckedAt) > baseline)) {
             showData(data);
             $("#load-notice").hidden = true;
-            if (!outings) {
-              const checked = data.newsCheckedAt || data.updatedAt;
-              notice.textContent = Date.parse(checked) > baseline
-                ? `刷新完成，最近检查 ${formatTime(checked)}。`
-                : "本次任务更新了其他内容，新闻尚未重新采集；可稍后再点刷新资讯。";
-              return;
-            }
-            if (["ready", "failed"].includes(result.status)) {
-              outingProgress("网站已更新，但本轮推荐暂未核对完成，继续显示之前的选择；可以稍后重新检索。", "failed");
-              return;
-            }
+            const checked = data.newsCheckedAt || data.updatedAt;
+            notice.textContent = Date.parse(checked) > baseline
+              ? `刷新完成，最近检查 ${formatTime(checked)}。`
+              : "本次任务更新了其他内容，新闻尚未重新采集；可稍后再点刷新资讯。";
+            return;
           }
         }
-        if (result.status === "failed") {
-          if (outings) outingProgress("本次检索或发布未成功，保留现有推荐；请稍后再试。", "failed");
-          else notice.textContent = "本次抓取或发布未成功，现有资讯仍可阅读，请稍后再试。";
-          return;
-        }
-        if (outings && !outingRefreshJob.accepted && ["idle", "ready"].includes(result.status) && Date.now() - outingRefreshJob.startedAt > 120000) {
-          outingProgress("未确认检索任务已启动，建议已保留，可以重新找一批。", "failed");
-          return;
-        }
-        first = false;
+        if (result.status === "failed") { notice.textContent = "本次抓取或发布未成功，现有资讯仍可阅读，请稍后再试。"; return; }
       }
-      if (outings) outingProgress("检索请求已提交，暂未读到新推荐；可点“查看进度”，重新打开也会继续查询。");
-      else notice.textContent = "更新请求已提交，暂未读到新版本，请稍后再点刷新查看。";
-    } catch (error) {
-      if (outings && !outingRefreshJob?.accepted && error.name === "HTTPError" && error.status === 429)
-        outingProgress("检索请求较多，请稍等一分钟后再试；建议已保留。", "idle");
-      else if (outings) outingProgress(outingRefreshJob?.stage === "pending"
-        ? "暂时无法读取检索进度，任务可能仍在后台继续；已有推荐和请求记录已保留，可点“查看进度”。"
-        : "暂时无法同步建议，内容已保存在本机，请稍后再试。");
-      else {
-        await load({reader:true});
-        notice.textContent = "暂时无法确认后台刷新状态，已尝试重新读取网站资讯，请稍后再试。";
-      }
-    } finally {
-      refreshing = false;
-      $("#refresh-news").disabled = $("#refresh-outings").disabled = loading;
-      button.textContent = outings ? outingRefreshJob?.stage === "pending" ? "查看进度" : "重新找一批" : "刷新资讯";
-      if (outings) outingProgressChecked = Date.now();
-    }
+      notice.textContent = "更新请求已提交，暂未读到新版本，请稍后再点刷新查看。";
+    } catch (_) {
+      await load({reader:true});
+      notice.textContent = "暂时无法确认后台刷新状态，已尝试重新读取网站资讯，请稍后再试。";
+    } finally { refreshBusy(false); button.textContent = "刷新资讯"; }
   }
   $("#housing-market-panel").addEventListener("toggle", () => { if (state.view === "housing") render(); });
   $("#saved-category").addEventListener("change", event => {
@@ -2923,8 +2957,8 @@
     state.limit = pageSize();
     render();
   });
-  $("#refresh-news").addEventListener("click", () => refresh());
-  $("#refresh-outings").addEventListener("click", () => refresh("outings"));
+  $("#refresh-news").addEventListener("click", refreshNews);
+  $("#refresh-outings").addEventListener("click", refreshOutings);
   window.addEventListener("online", () => {
     if ($("#refresh-notice").textContent.includes("当前离线"))
       $("#refresh-notice").hidden = true;
@@ -2943,7 +2977,7 @@
   });
   window.newsInitialLoad.then(() => {
     if (outingRefreshJob) {
-      outingProgress(outingRefreshJob.message);
+      outingProgress(outingRefreshJob.stage === "pending" ? "正在核对上次检索结果…" : outingRefreshJob.message);
       $("#refresh-outings").textContent = outingRefreshJob.stage === "pending" ? "查看进度" : "重新找一批";
     }
     resumeOutingRefresh();

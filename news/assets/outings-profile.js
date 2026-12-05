@@ -135,6 +135,20 @@ window.initOutingProfile = function () {
       throw error;
     }
   }
+  async function refreshRequest(read, options, timeout) {
+    const submitting = options.method === "POST";
+    const path = submitting ? "/api/news-refresh" : "/api/news-refresh/status?scope=outings";
+    const origin = await reachableOrigin();
+    try { return await read(origin + path, options, timeout); }
+    catch (error) {
+      if (!relay || relay === primary || (error.name === "HTTPError" && error.status < 500)) throw error;
+      firstOrigin = otherOrigin(origin);
+      activeOrigin = "";
+      // A lost POST response may already have started a search. Only replay reads.
+      if (submitting) throw error;
+      return read(firstOrigin + path, options, timeout);
+    }
+  }
   function outgoing(op) {
     if (!["record", "remove"].includes(op?.action)) return op;
     const value = {...op};
@@ -251,7 +265,7 @@ window.initOutingProfile = function () {
     snapshot: () => state,
     status: () => !connected() ? "记录保存在本机，验证设备后自动同步。" : message || "打开后自动同步，离线时先保存在本机。",
     deviceHint: () => sessionOnly ? "已验证。本次打开可以同步，浏览器未能记住这台设备。" : "本机已验证，联网时自动同步两台设备的记录。",
-    connected, verifyDevice, update, sync,
+    connected, verifyDevice, update, sync, refreshRequest,
     journalRequest: (op, version) => request(op, "/api/outings/journal", version),
     excludes: p => state.records.some(r => ["visited", "dismiss"].includes(r.status) && r.id === p.id),
     mark: (p, status) => {

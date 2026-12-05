@@ -3,8 +3,8 @@ import { siteOrigin, siteOrigins } from "./site.js";
 export { OutingAdviceJob } from "./outing-job.js";
 
 const API = "/api/news-refresh";
-const WORKFLOW =
-  "https://api.github.com/repos/ZrBac/news/actions/workflows/news.yml";
+const ACTIONS = "https://api.github.com/repos/ZrBac/news/actions";
+const WORKFLOW = "/workflows/news.yml";
 const BRANCH = "main";
 const MANUAL_INTERVAL = 900_000;
 const RECOVERY_INTERVAL = 7_200_000;
@@ -192,13 +192,14 @@ export default {
         return reply(await response.json(), response.status);
       } catch { return reply({ status: "unavailable" }, 503); }
     }
-    if (![API, API + "/status"].includes(pathname) || search)
+    const outingStatus = pathname === API + "/status" && search === "?scope=outings";
+    if (![API, API + "/status"].includes(pathname) || (search && !outingStatus))
       return reply({ status: "not_found" }, 404);
     if (!origins.has(origin)) return reply({ status: "forbidden" }, 403);
     if (request.method === "OPTIONS") return reply({ status: "ok" });
     const action =
       request.method === "GET" && pathname === API + "/status"
-        ? "status"
+        ? (outingStatus ? "outing-status" : "status")
         : request.method === "POST" && pathname === API
           ? "trigger"
           : null;
@@ -208,7 +209,7 @@ export default {
         key: request.headers.get("CF-Connecting-IP") || "unknown",
       });
       if (!success) return reply({ status: "busy", retryAfter: 60 }, 429);
-      let scope = "news";
+      let scope = "news", requestId;
       if (action === "trigger") {
         if (request.headers.get("X-News-Refresh") !== "1")
           return reply({ status: "forbidden" }, 403);
@@ -221,15 +222,17 @@ export default {
         if (body !== "" && body !== "{}") {
           try {
             const input = JSON.parse(body);
-            if (!input || Object.keys(input).length !== 1 || input.scope !== "outings") throw new Error();
+            if (input?.scope !== "outings" || Object.keys(input).some(key => !["scope", "requestId"].includes(key)) ||
+                ("requestId" in input && !(typeof input.requestId === "string" && /^[a-f0-9]{32}$/.test(input.requestId)))) throw new Error();
             scope = "outings";
+            requestId = input.requestId;
           } catch { return reply({ status: "invalid_request" }, 400); }
         }
         if (env.MANUAL_ENABLED !== "true")
           return reply({ status: "unavailable" }, 503);
       }
       const response = await coordinator(env).fetch(new Request("https://internal/" + action,
-        action === "trigger" ? {method:"POST", body:JSON.stringify({scope})} : {}));
+        action === "trigger" ? {method:"POST", body:JSON.stringify({scope, requestId})} : {}));
       return reply(await response.json(), response.status);
     } catch {
       console.error(JSON.stringify({ event: "refresh_api_failed" }));
@@ -272,9 +275,10 @@ export class NewsCoordinator {
         if (action === "/outing-profile") return await this.outingProfile(request);
         if (action === "/outing-journal") return await this.outingJournal(request);
         if (action === "/status") return json(await this.status());
+        if (action === "/outing-status") return json(await this.outingStatus());
         if (action === "/trigger" && this.env.MANUAL_ENABLED === "true") {
-          const scope = request.method === "POST" ? (await request.json()).scope : "news";
-          return json(await this.trigger(scope === "outings" ? "outings" : "news"));
+          const input = request.method === "POST" ? await request.json() : {};
+          return json(await this.trigger(input.scope === "outings" ? "outings" : "news", input.requestId));
         }
         if (action === "/check" && this.env.WATCHDOG_ENABLED === "true")
           return json(await this.check());
@@ -446,7 +450,7 @@ export class NewsCoordinator {
 
   github(path, options = {}) {
     if (!this.env.GITHUB_TOKEN) throw new Error("missing_secret");
-    return this.upstream(WORKFLOW + path, {
+    return this.upstream(ACTIONS + path, {
       ...options,
       headers: {
         Authorization: `Bearer ${this.env.GITHUB_TOKEN}`,
@@ -461,7 +465,7 @@ export class NewsCoordinator {
   async runs() {
     if (this.runsCache && Date.now() - this.runsCache.at < 10_000)
       return this.runsCache.runs;
-    const data = await this.github(`/runs?branch=${BRANCH}&per_page=20`);
+    const data = await this.github(WORKFLOW + `/runs?branch=${BRANCH}&per_page=20`);
     if (!Array.isArray(data?.workflow_runs)) throw new Error("invalid_runs");
     const runs = data.workflow_runs.map((r) => {
       if (!Number.isSafeInteger(r.id) || typeof r.status !== "string")
@@ -518,26 +522,53 @@ export class NewsCoordinator {
     };
   }
 
-  async dispatch(baselineAt, state, scope = "news", automatic = false) {
+  async outingStatus(search) {
+    search ||= await this.ctx.storage.get("outingSearch");
+    if (!search) return {status:"idle"};
+    if (!search.runId || search.status !== "running") return search;
+    const run = await this.github("/runs/" + search.runId);
+    if (run?.id !== search.runId || typeof run.status !== "string") throw new Error("invalid_run");
+    if (run.status !== "completed") return {...search, queued:["queued","requested","pending","waiting"].includes(run.status)};
+    search.status = run.conclusion === "success" ? "ready" : "failed";
+    await this.ctx.storage.put("outingSearch", search);
+    return search;
+  }
+
+  async dispatch(baselineAt, state, scope = "news", automatic = false, requestId) {
     const now = Date.now();
     // Persist every budget before issuing a request which may succeed despite a timeout.
     const values = { request: { requestedAt: now, baselineAt, scope } };
     if (scope === "outings") values.lastOutingRequest = now;
+    const manualOuting = scope === "outings" && !automatic;
+    if (manualOuting) values.outingSearch = {requestedAt:now, baselineAt, requestId:requestId || null, status:"unconfirmed"};
     if (state) values.recovery = state;
     await this.ctx.storage.put(values);
     this.runsCache = null;
-    await this.github("/dispatches", {
+    const details = await this.github(WORKFLOW + "/dispatches", {
       method: "POST",
-      body: JSON.stringify({ ref: BRANCH, inputs:{
+      body: JSON.stringify({ ref: BRANCH, ...(manualOuting ? {return_run_details:true} : {}), inputs:{
         news_mode: scope === "outings" ? "skip" : automatic ? "auto" : "force",
         ...(scope === "outings" && !automatic ? {refresh_outings:"true"} : {}),
       } }),
     });
+    if (manualOuting) {
+      const search = values.outingSearch;
+      if (Number.isSafeInteger(details?.workflow_run_id) && details.workflow_run_id > 0) {
+        search.runId = details.workflow_run_id;
+        search.status = "running";
+        await this.ctx.storage.put("outingSearch", search);
+      }
+      return search;
+    }
     return { status: "running", baselineAt };
   }
 
-  async trigger(scope = "news") {
+  async trigger(scope = "news", requestId) {
     const now = Date.now();
+    if (scope === "outings" && requestId) {
+      const previous = await this.ctx.storage.get("outingSearch");
+      if (previous?.requestId === requestId) return this.outingStatus(previous);
+    }
     const runs = await this.runs();
     const active = runs.find((r) => r.status !== "completed");
     if (active) return { status: scope === "outings" ? "busy" : "running", runId: active.id };
@@ -554,7 +585,7 @@ export class NewsCoordinator {
     const {updatedAt:baselineAt, newsCheckedAt} = await this.published();
     if (scope !== "outings" && now - timestamp(newsCheckedAt) < MANUAL_INTERVAL)
       return { status: "fresh", updatedAt: baselineAt };
-    return this.dispatch(baselineAt, undefined, scope);
+    return this.dispatch(baselineAt, undefined, scope, false, requestId);
   }
 
   async periodic(scope = "news") {

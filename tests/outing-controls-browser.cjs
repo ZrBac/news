@@ -41,16 +41,20 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
       if (mode === "unavailable") return route.abort();
       if (route.request().method() === "POST") {
         const body = route.request().postDataJSON();
-        assert.deepEqual(body,{scope:"outings"});
+        assert.equal(body.scope,"outings");
+        assert.match(body.requestId,/^[a-f0-9]{32}$/);
         posts.push(body);
         assert.equal(profile.settings.weekendNote,"想试木工，别再推荐书店", "latest draft reaches shared storage before dispatch");
-        return route.fulfill({json:{status:mode === "success" || mode === "failed" ? "running" : mode,baselineAt:packet.updatedAt,retryAfter:600}});
+        return route.fulfill({json:{status:mode === "success" || mode === "failed" ? "running" : mode,requestId:body.requestId,
+          requestedAt:Date.parse(fresh.updatedAt),runId:posts.length,baselineAt:packet.updatedAt,retryAfter:600}});
       }
       if (mode === "success") {
         published = true;
         fresh.editorial.trip.suggestionAppliedAt = profile.settings.weekendNoteUpdatedAt;
       }
-      return route.fulfill({json:{status:mode === "failed" ? "failed" : "ready"}});
+      assert.equal(new URL(route.request().url()).search,"?scope=outings");
+      return route.fulfill({json:{status:mode === "failed" ? "failed" : "ready",requestId:posts.at(-1).requestId,
+        requestedAt:Date.parse(fresh.updatedAt),runId:posts.length}});
     });
     await page.goto(base+"/#local");
     await page.evaluate(() => window.newsInitialLoad);

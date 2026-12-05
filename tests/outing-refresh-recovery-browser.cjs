@@ -5,7 +5,8 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
 (async () => {
   const browser = await chromium.launch({args:["--no-sandbox"]});
   const errors = [];
-  let context, page, packet, fresh, published = false, mode = "running", posts = 0, reads = 0, loseAck = false, releaseAck;
+  let context, page, packet, fresh, published = false, mode = "running", posts = 0, reads = 0, loseAck = false, releaseAck, requestId;
+  const now = Date.parse("2026-11-08T01:30:00Z");
   let profile = {schema:1,settings:{people:2,transport:"car"},records:[]};
   async function start(storageState) {
     context = await browser.newContext({...devices["iPhone 13"],serviceWorkers:"block",...(storageState ? {storageState} : {})});
@@ -23,19 +24,23 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     await context.route("**/api/outings/journal*",route=>route.fulfill({json:{schema:1,version:0,records:[]}}));
     await context.route("**/api/news-refresh**", async route => {
       if (route.request().method() === "POST") {
-        assert.deepEqual(route.request().postDataJSON(),{scope:"outings"});
+        const body = route.request().postDataJSON();
+        assert.equal(body.scope,"outings");
+        assert.match(body.requestId,/^[a-f0-9]{32}$/);
+        requestId = body.requestId;
         posts++;
         if (mode === "limited") return route.fulfill({status:429,json:{status:"busy"}});
         if (loseAck) await new Promise(resolve=>{releaseAck=resolve;});
-        return route.fulfill({json:{status:"running",baselineAt:(published ? fresh : packet).updatedAt}}).catch(()=>{});
+        return route.fulfill({json:{status:"running",requestId,runId:posts,requestedAt:now,baselineAt:(published ? fresh : packet).updatedAt}}).catch(()=>{});
       }
       reads++;
+      assert.equal(new URL(route.request().url()).search,"?scope=outings");
       if (mode === "unavailable") return route.abort();
       if (mode === "ready") {
         published = true;
         fresh.editorial.trip.suggestionAppliedAt = profile.settings.weekendNoteUpdatedAt;
       }
-      await route.fulfill({json:{status:mode}});
+      await route.fulfill({json:{status:mode,runId:posts,requestedAt:now,requestId}});
     });
     page = await context.newPage();
     page.on("pageerror",error=>errors.push(error.message));
@@ -105,7 +110,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     await page.waitForFunction(()=>document.querySelector("#outing-refresh-notice").hidden);
     await page.evaluate(()=>{location.hash="#local";});
     await page.locator("#outing-refresh-notice").waitFor();
-    assert.match(await page.locator("#outing-refresh-notice").innerText(),/已等待/);
+    assert.match(await page.locator("#outing-refresh-notice").innerText(),/检索中/);
     // Close the original context. Only localStorage is carried into the new one.
     const saved = await context.storageState();
     await context.close();
@@ -156,7 +161,35 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     await page.reload();
     await page.locator("#outing-refresh-notice").waitFor();
     assert.equal(posts,3);
+    // A suspended old iPhone tab must release its button even if status is unreachable.
+    // An unrelated newer run cannot keep an unacknowledged submission alive either.
+    published=false;
+    for (const [age, api, expected] of [[28*60000+26000,"unavailable","已停止等待"],[3*60000,"running","没有确认"]]) {
+      await context.close();
+      const old = structuredClone(saved);
+      const item = old.origins.flatMap(origin => origin.localStorage).find(entry => entry.name === "news-outing-refresh-v1");
+      const job = JSON.parse(item.value);
+      job.startedAt=now-age;
+      if (age>20*60000) { delete job.requestId; delete job.runId; delete job.requestedAt; }
+      item.value=JSON.stringify(job);
+      mode=api;
+      await start(old);
+      await page.waitForFunction(expected => document.querySelector("#outing-refresh-notice").textContent.includes(expected),expected);
+      await page.locator("#outing-adjust > summary").click();
+      assert.equal(await page.locator("#refresh-outings").innerText(),"重新找一批");
+      assert.equal(await page.locator("#refresh-outings").isDisabled(),false);
+      assert.equal(await page.locator("#outing-suggestion").inputValue(),profile.settings.weekendNote);
+      assert.equal(posts,3);
+    }
+    // The same deadline applies to a tab left open across phone sleep.
+    mode="running";
+    await page.locator("#refresh-outings").click();
+    await page.waitForFunction(()=>document.querySelector("#refresh-outings").textContent==="检索中");
+    await page.evaluate(now=>{ Date.now=()=>now+28*60000+26000; },now);
+    await page.waitForFunction(()=>document.querySelector("#outing-refresh-notice").textContent.includes("已停止等待"));
+    assert.equal(await page.locator("#refresh-outings").isDisabled(),false);
+    assert.equal(posts,4,"waking up never resubmits the search");
     assert.deepEqual(errors,[]);
-    console.log("Weekend refresh recovery: stalled sync/body, background deadline, retained feedback, re-entry, publication, status outage and lost acknowledgement passed.");
+    console.log("Weekend refresh recovery: press, reopen, lost acknowledgement, publication, unrelated runs and the deadline across phone sleep passed.");
   } finally { await browser.close(); }
 })().catch(error=>{console.error(error);process.exitCode=1;});

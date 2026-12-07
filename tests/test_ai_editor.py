@@ -196,6 +196,45 @@ class EditorialTests(unittest.TestCase):
             self.assertFalse(ai.suitable(candidate, '2026-11-07', changed))
             self.assertTrue(ai.suitable({**candidate, 'type': 'rainy'}, '2026-11-07', changed))
 
+    def test_light_rain_needs_shelter_evidence_and_a_low_exposure_activity(self):
+        row = {'code': 51, 'rainProbability': 64, 'rainMm': 0.3, 'windKmh': 10}
+        market = {'name': '周末市集', 'type': 'market', 'setting': 'mixed', 'settingEvidence': '室内展厅与室外庭院'}
+        self.assertEqual(ai.weather_mode(market, row), 'rain-break')
+        for changed in ({'type': 'cycling'}, {'name': '登山市集'}, {'settingEvidence': ''}, {'settingEvidence': '室内展厅不开放'}):
+            self.assertIsNone(ai.weather_mode({**market, **changed}, row))
+        for changed in ({'code': 95}, {'windKmh': 30}, {'rainMm': 11.4}):
+            self.assertIsNone(ai.weather_mode(market, {**row, **changed}))
+
+    def test_theatre_needs_a_named_show_a_matching_session_and_admission(self):
+        places, trip = self.trip_fixture()
+        row = {**places[0], 'id': 'theatre', 'name': '杭州剧院'}
+        item, body = self.discovery_fixture()
+        show = ai.validate_discovery(item, {item['url']}, body, [], self.now)
+        show['outing'].update(eventName='话剧《新的一天》', bookingUrl='https://www.zjyy99.com/show/52')
+        show['facts'] = [{'kind':'date', 'text':'2026年11月8日（周日）19:30'}]
+        def options():
+            return list(ai.trip_options({'weekendArticles':[show]}, [row], {}, trip['weather'], self.now)[2].values())
+        self.assertEqual([o['availableDays'] for o in options()], [['2026-11-08']])
+        self.assertEqual(ai.show_time(options()[0], '2026-11-08'), '19:30')
+        show['facts'][0]['text'] = '2025年11月8日（周六）19:30'
+        self.assertEqual(options(), [])
+        show['facts'][0]['text'] = '11月8日 19:30'
+        show['outing'].pop('bookingUrl')
+        self.assertEqual(options(), [])
+
+    def test_weekend_supplement_is_bounded_and_preserves_an_existing_edition(self):
+        places, template = self.trip_fixture()
+        choices = [{'name':name, 'type':'culture'} for name in ('木工工作坊', '剧场话剧', '独立放映', '摄影展')]
+        trip = {**template, 'picks': choices, 'alternatives': []}
+        client = Mock(); client.state = {}
+        with patch.object(ai.outing_calendar, 'fetch_weekend', return_value=[]), patch.object(ai, 'recommend', return_value=trip), patch.object(ai, 'discover', side_effect=TimeoutError()) as search:
+            self.assertEqual(ai.weekend_edition(client, {}, places, {}, trip['weather'], self.now)[0], trip)
+            search.assert_not_called()
+            trip['picks'] = choices[:1]
+            self.assertEqual(ai.weekend_edition(client, {}, places, {}, trip['weather'], self.now)[0], trip)
+            search.assert_called_once()
+            self.assertIn('放映', search.call_args.kwargs['supplement'])
+
     def trip_fixture(self):
         stamp = ai.news.iso(self.now - timedelta(minutes=5))
         places = [{'id': key, 'name': name, 'group': group, 'area': '杭州',
@@ -203,7 +242,7 @@ class EditorialTests(unittest.TestCase):
                    'openingEvidence': {'url':'https://example.com/booking', 'checkedAt':stamp, 'booking':True},
                    'links': [{'label': '场地原文', 'url': 'https://example.com/' + key}]}
                   for key, name, group in [('book', '室内书店', 'rainy'), ('craft', '室内手作', 'rainy'),
-                      ('theatre', '话剧剧院', 'rainy'), ('hill', '宝石山', 'hiking'),
+                      ('sport', '杭州室内运动馆', 'rainy'), ('hill', '宝石山', 'hiking'),
                       ('climbing', '室内攀岩', 'rainy'), ('skating', '万象城真冰场', 'rainy')]]
         weather = {'updatedAt': stamp, 'regions': {'hangzhou': {'days': [
             {'date': day, 'code': 63, 'low': 10, 'high': 20, 'rainProbability': 90, 'rainMm': 8, 'windKmh': 8}
@@ -218,7 +257,7 @@ class EditorialTests(unittest.TestCase):
         trip['picks'] += [{'id': 'place:' + key, 'day': '2026-11-07', 'reason': '这是一条旧的室内活动推荐。'}
                           for key in ('climbing', 'skating')]
         result = ai.complete_trip({}, places, {}, trip, self.now)
-        self.assertEqual({p['id'] for p in result['alternatives']}, {'place:book', 'place:craft', 'place:theatre'})
+        self.assertEqual({p['id'] for p in result['alternatives']}, {'place:book', 'place:craft', 'place:sport'})
         self.assertTrue(all(p['sources'] for p in result['alternatives']))
         self.assertEqual([p['selection'] for p in result['alternatives']], ['ai', 'rules', 'rules'])
         self.assertEqual(result['updatedAt'], trip['updatedAt'])
@@ -389,10 +428,10 @@ class EditorialTests(unittest.TestCase):
         article = ai.validate_discovery(item, {item['url']}, body, [], self.now)
         places, trip = self.trip_fixture()
         profile = {'records': [{'id': 'place:craft', 'title': '私人的去过记录', 'status': 'visited'},
-                               {'id': 'place:book', 'status': 'dismiss'}, {'id': 'place:theatre', 'status': 'want'}]}
+                               {'id': 'place:book', 'status': 'dismiss'}, {'id': 'place:sport', 'status': 'want'}]}
         data = {'weekendArticles': [article]}
         result = ai.complete_trip(data, places, {}, trip, self.now, profile)
-        self.assertEqual([p['id'] for p in result['alternatives']], ['place:theatre'])
+        self.assertEqual([p['id'] for p in result['alternatives']], ['place:sport'])
         self.assertEqual(len(result['picks']), 1)
         profile['records'].append({'id': result['picks'][0]['id'], 'status': 'visited'})
         self.assertEqual(ai.complete_trip(data, places, {}, trip, self.now, profile)['picks'], [])
@@ -500,7 +539,7 @@ class EditorialTests(unittest.TestCase):
             'title': '手作场地暂停营业', 'url': 'https://example.com/closure',
             'publishedAt': '2026-11-01T00:00:00Z'}]}}}}
         result = ai.complete_trip(data, places, {}, trip, self.now)
-        self.assertEqual({p['id'] for p in result['alternatives']}, {'place:book', 'place:theatre'})
+        self.assertEqual({p['id'] for p in result['alternatives']}, {'place:book', 'place:sport'})
         for age in (timedelta(hours=25), -timedelta(minutes=5)):
             stale = copy.deepcopy(trip)
             stale['weather']['updatedAt'] = ai.news.iso(self.now - age)
@@ -524,7 +563,7 @@ class EditorialTests(unittest.TestCase):
         self.assertEqual(client.ask.call_args.args[2]['preferences']['settings']['weekendNote'], '不想去这些地方')
         self.assertEqual(client.ask.call_args.args[2]['localNow'], self.now.astimezone(ai.news.BEIJING).isoformat())
         self.assertEqual(client.ask.call_args.args[2]['suggestionContext']['relativeDates']['明天'], '2026-11-03')
-        client.ask.return_value = ({'picks': [], 'excludeIds': ['place:book', 'place:craft', 'place:theatre']}, {})
+        client.ask.return_value = ({'picks': [], 'excludeIds': ['place:book', 'place:craft', 'place:sport']}, {})
         result = ai.recommend(client, {}, places, {}, trip['weather'], self.now)
         self.assertEqual(result['picks'] + result['alternatives'], [])
         self.assertEqual(result['status'], 'ok')
@@ -541,13 +580,15 @@ class EditorialTests(unittest.TestCase):
                  patch.object(ai, 'recheck_discoveries', side_effect=lambda research, now: research), \
                  patch.object(ai, 'discover', return_value={'items': []}) as discover, \
                  patch.object(ai, 'fetch_weather', return_value=trip['weather']) as weather, \
-                 patch.object(ai, 'recommend', return_value=trip) as recommend:
+                 patch.object(ai.outing_calendar, 'fetch_weekend', return_value=[]), \
+                 patch.object(ai, 'recommend', return_value={**trip, 'picks': [], 'alternatives': []}) as recommend:
                 ai.run({}, previous, client.state, client, places, self.now, force_outings=True, skip_news=True)
             edit.assert_not_called()
             details.assert_not_called()
             self.assertTrue(catalog.call_args.kwargs['force'])
             self.assertFalse(home.call_args.args[3])
-            discover.assert_called_once()
+            self.assertEqual(discover.call_count, 2)
+            self.assertIn('2026-11-07', discover.call_args.kwargs['supplement'])
             weather.assert_called_once()
             recommend.assert_called_once()
 
@@ -559,16 +600,16 @@ class EditorialTests(unittest.TestCase):
                    'records': [{'id': 'place:book', 'status': 'dismiss'}]}
         original = copy.deepcopy(profile)
         client = Mock(state={'outingProfile': profile})
-        client.ask.return_value = ({'picks': [], 'excludeIds': ['place:book', 'place:craft', 'place:theatre']}, {})
+        client.ask.return_value = ({'picks': [], 'excludeIds': ['place:book', 'place:craft', 'place:sport']}, {})
         result = ai.recommend(client, {}, places, {}, trip['weather'], sunday)
-        self.assertEqual({p['id'] for p in result['alternatives']}, {'place:craft', 'place:theatre'})
+        self.assertEqual({p['id'] for p in result['alternatives']}, {'place:craft', 'place:sport'})
         self.assertTrue(result['suggestionOutsideWeekend'])
         self.assertEqual(result['excludedBySuggestion'], [])
         self.assertEqual(client.ask.call_args.args[2]['preferences']['settings']['weekendNote'], '')
         self.assertEqual(profile, original)
         self.assertNotIn(profile['settings']['weekendNote'], str(result), 'private suggestion text stays out of the public packet')
         # A retained old empty selection recovers even before the next model run.
-        old = {**result, 'picks': [], 'alternatives': [], 'excludedBySuggestion': ['place:craft', 'place:theatre']}
+        old = {**result, 'picks': [], 'alternatives': [], 'excludedBySuggestion': ['place:craft', 'place:sport']}
         completed = ai.complete_trip({}, places, {}, old, sunday, profile)
         self.assertEqual(len(completed['alternatives']), 2)
 

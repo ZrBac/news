@@ -22,6 +22,7 @@ from pathlib import Path
 import collect_news as news
 import news_details
 import outing_profile
+import outing_calendar
 import outing_catalog
 import tonight_plans
 from site_config import site_url
@@ -30,13 +31,13 @@ from collect_weekend import Text, outing_info, search_due, select_articles, week
 
 ROOT = Path(__file__).resolve().parents[1]
 REVISION = 'editorial-v1'
-OUTING_REVISION = 'outings-v7-date-scope'
+OUTING_REVISION = 'outings-v8-weekend-options'
 MAX_DISCOVERIES = 12
 MAX_ALTERNATIVES = 12
 RESEARCH_TOPICS = (
     '下班后的晚间活动：优先杭州西湖区、余杭区、五常与未来科技城，找今天及未来三天20点后开始、22点前结束的成人工作坊、放映、小剧场、夜间体验。facts.date逐字摘录同一天的年月日和开始/结束时刻，不把日间活动当晚场；无明确时段则不收录为晚间安排。',
     '雨天室内体验：分别找成人手作课程、工作坊、互动喜剧/话剧、独立放映、具体新展。优先本周末可参与的体验，避免全部都是展会或阅读。',
-    '市集与季节体验：分别找生活方式市集、咖啡美食节、秋季限定体验、成人可参与的活动；核对具体地点和活动日期。',
+    '市集与季节体验：分别找生活方式市集、咖啡美食节、{season}限定体验、成人可参与的活动；核对具体地点和活动日期。',
     '户外新安排：分别找杭州及周边轻松爬山、休闲骑行、营地近期活动、临时管制；露营优先找带适用日期的营地公告，逐字摘录停车到营位距离和指定区域允许卡式炉做饭的原文，保留场地名称。',
     '场馆排期：逐一查主办方与剧场官网，找本周末仍可参与的话剧、喜剧、独立放映、手作工作坊；允许最近120天发布的有效排期，别只看最近新闻。',
 )
@@ -507,7 +508,15 @@ def validate_discovery(item, urls, body, places, now):
         'excerpt': '', 'dateOnly': True, 'facts': facts, 'verifiedAt': news.iso(now), 'sourceStatus': 'verified',
         'placeIds': [p['id'] for p in places if p['id'] in item.get('placeIds', [])
                      and any(alias in title + quote + ' '.join(f['text'] for f in facts) for alias in p.get('aliases', []))]}
-    info = outing_info(record, '\n'.join(f['text'] for f in facts if f['kind'] == 'date'))
+    dates = [f['text'] for f in facts if f['kind'] == 'date']
+    # Organizer listings often print only a date and time in their session row.
+    # Label that row for the date parser without turning a sales deadline into a show.
+    info = outing_info(record, '\n'.join(dates))
+    if not info.get('start'):
+        for line in list(dates):
+            if re.match(r'^(?:演出时间[：:]\s*)?(?:\d{4}年)?\d{1,2}月\d{1,2}日', line) and not re.search(r'截至|截止|售票|报名|开票', line):
+                dates.append('活动时间：' + re.sub(r'^演出时间[：:]\s*', '', line))
+        info = outing_info(record, '\n'.join(dates))
     info['type'] = item['type']
     event = item.get('event') or {}
     novelty, name, venue = (clean(event.get(key), 200 if key == 'novelty' else 110) for key in ('novelty', 'name', 'venue'))
@@ -521,11 +530,11 @@ def validate_discovery(item, urls, body, places, now):
     indoor = bool(re.search(r'室内|店内|教室|美术馆|展厅|展馆|主题馆|主展馆|[A-Z0-9一二三四五六七八九十]+号馆|会展中心|博览中心|剧院|剧场|书店', evidence))
     outdoor = bool(re.search(r'室外|户外|露天|草坪|广场|山野|营地', evidence))
     if evidence and normalized(evidence) in normalized(body):
-        if setting == 'indoor' and indoor and not outdoor or setting == 'outdoor' and outdoor and not indoor or setting == 'mixed' and indoor and outdoor:
+        if setting == 'indoor' and indoor and not outdoor or setting == 'outdoor' and (outdoor or SHELTER.search(evidence)) and not indoor or setting == 'mixed' and indoor and outdoor:
             info['setting'], info['settingEvidence'] = setting, evidence
     info.setdefault('setting', 'unknown')
     booking = event.get('bookingUrl', '')
-    if trusted_url(booking) and booking in body:
+    if trusted_url(booking) and (booking in body or official and booking == url and urllib.parse.urlsplit(url).path.strip('/')):
         info['bookingUrl'] = booking
     # Cancellation/closure notices remain useful in the place updates, but are
     # excluded from playable activities and recommendations.
@@ -648,11 +657,13 @@ def merge_discovery(previous, current, body):
     return record
 
 
-def discover(client, places, previous, now, get=get_source, lead_articles=()):
+def discover(client, places, previous, now, get=get_source, lead_articles=(), supplement=None):
     today = now.astimezone(news.BEIJING).date().isoformat()
     start, end = weekend_days(now)
     items, urls, errors, batches = [], set(), [], []
-    for focus in RESEARCH_TOPICS:
+    season = ('冬季', '春季', '夏季', '秋季')[(start.month % 12) // 3]
+    topics = [supplement] if supplement else [topic.format(season=season) for topic in RESEARCH_TOPICS]
+    for focus in topics:
         try:
             result, response = client.ask('outing_research',
                 '主动联网检索杭州及周边适合近期或本周末的新活动。目标是发现用户没体验过的具体新安排。'
@@ -681,7 +692,7 @@ def discover(client, places, previous, now, get=get_source, lead_articles=()):
         except Exception as error:
             errors.append(error)
             print('Research topic unavailable: ' + safe_error(error))
-    if len(errors) == len(RESEARCH_TOPICS):
+    if len(errors) == len(topics):
         raise errors[0]
     # The source-reading cap is shared; evening searches must not crowd the
     # weekend/outdoor topics out of the first 18 pages.
@@ -699,7 +710,7 @@ def discover(client, places, previous, now, get=get_source, lead_articles=()):
              and (not a.get('outing', {}).get('novelty') or a['outing'].get('setting') == 'unknown')
              and a.get('outing', {}).get('type') in ('culture', 'market') and not EXCLUDED.search(a.get('title', ''))][:16]
     official = [s['url'] for s in OUTING_SOURCES if trusted_url(s['url'])]
-    requested = list(dict.fromkeys([a['url'] for a in candidates] + official + leads))[:30]
+    requested = list(dict.fromkeys([a['url'] for a in candidates] + ([] if supplement else official + leads)))[:30]
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
         pages = {url: body for url, body in pool.map(read, requested) if body}
     incoming = [record for item in candidates
@@ -719,9 +730,14 @@ def discover(client, places, previous, now, get=get_source, lead_articles=()):
     print(compact({'researchCandidates': len(items), 'citedCandidates': len(candidates), 'verified': len(incoming)}))
     prior = [a for a in previous.get('items', []) if discovery_current(a, now)]
     items = {a['url']: a for a in prior + incoming}
-    return {'revision': OUTING_REVISION, 'searchedAt': news.iso(now), 'status': 'partial' if errors else 'ok',
-        'found': len(incoming), 'unverified': len({a['url'] for a in candidates} - {a['url'] for a in incoming}),
-        'items': sorted(items.values(), key=lambda a: a['publishedAt'], reverse=True)[:40]}
+    def retention(article):
+        info = article.get('outing', {})
+        relevant = bool(info.get('novelty') and info.get('start') and info['start'] <= str(end) and info.get('end', '') >= str(start))
+        return relevant, article['publishedAt']
+    return {**previous, 'revision': OUTING_REVISION, 'searchedAt': news.iso(now),
+        'status': 'partial' if errors or supplement and previous.get('status') != 'ok' else 'ok',
+        'found': len(incoming) + (previous.get('found', 0) if supplement else 0), 'unverified': len({a['url'] for a in candidates} - {a['url'] for a in incoming}),
+        'items': sorted(items.values(), key=retention, reverse=True)[:40]}
 
 
 def weather_url():
@@ -777,6 +793,50 @@ def forecast_for(weather, region, day):
     return next((r for r in weather.get('regions', {}).get(region, {}).get('days', []) if r['date'] == day), None)
 
 
+PERFORMANCE = re.compile(r'话剧|舞台剧|音乐剧|脱口秀|即兴喜剧|相声专场|戏剧演出|舞剧')
+SHELTER = re.compile(r'有顶(?:棚|廊)|有雨棚|风雨连廊|室内展厅|室内市集|可.{0,5}(?:转入|转到|进入)室内|有遮挡')
+EXPOSED = re.compile(r'露营|登山|爬山|山脊|溯溪|长线徒步|徒步穿越|山地穿越|骑行|骑游')
+
+
+def weather_mode(candidate, forecast):
+    if candidate.get('setting', 'indoor' if candidate['type'] == 'rainy' else 'unknown') == 'indoor':
+        return 'indoor'
+    code, rain, wind = forecast['code'], forecast['rainMm'], forecast['windKmh']
+    if code < 51 and forecast['rainProbability'] < 60 and rain < 3 and wind < 30:
+        return 'dry'
+    if code not in (0, 1, 2, 3, 51, 53, 61, 80) or rain >= 3 or wind >= 30:
+        return None
+    evidence = candidate.get('settingEvidence', '')
+    if (candidate['type'] in ('market', 'culture', 'outdoor') and not EXPOSED.search(candidate['name'] + evidence)
+            and not re.search(r'无(?:遮挡|雨棚)|没有|不开放|封闭|不得进入', evidence)
+            and (SHELTER.search(evidence) or candidate.get('setting') == 'mixed' and re.search(r'展厅|教室|室内区', evidence))):
+        return 'rain-break'
+    return None
+
+
+def show_time(candidate, day, earliest=''):
+    target = date.fromisoformat(day)
+    stamp = rf'(?<![\d年])(?:{target.year}年\s*)?0?{target.month}月\s*0?{target.day}日|(?<!\d){target.year}[-./]0?{target.month}[-./]0?{target.day}(?!\d)'
+    sessions = []
+    for fact in candidate.get('facts', []):
+        if fact['kind'] != 'date' or re.search(r'开票|售票时间|报名截止', fact['text']):
+            continue
+        for match in re.finditer(rf'(?:{stamp})\s*(?:[（(]?(?:周|星期)[一二三四五六日天][）)]?)?\s*(?:开演[：:]?\s*)?([01]?\d|2[0-3])[:：]([0-5]\d)', fact['text']):
+            sessions.append(f'{int(match[1]):02d}:{match[2]}')
+    return min((t for t in sessions if t >= earliest), default='')
+
+
+def outing_kind(candidate):
+    name = candidate['name']
+    for kind, pattern in [('戏剧', PERFORMANCE), ('手作', r'手作|手工|陶艺|工作坊|缝纫|拼豆'),
+            ('音乐欣赏', r'黑胶|唱片|古琴|音乐欣赏|音乐疗愈'), ('讲座沙龙', r'讲座|沙龙|讲堂|职场|公开课'),
+            ('展览', r'展览|摄影展|艺术展'), ('放映', r'放映|观影|影展'), ('阅读', r'图书馆|书店')]:
+        if re.search(pattern, name):
+            return kind
+    return {'market':'市集', 'culture':'文化活动', 'outdoor':'户外短途', 'hiking':'徒步',
+            'cycling':'骑行', 'rainy':'室内体验', 'camping':'露营'}.get(candidate['type'], candidate['type'])
+
+
 def suitable(candidate, day, weather):
     forecast = forecast_for(weather, candidate['region'], day)
     if not forecast or candidate.get('closed') or EXCLUDED.search(candidate['name']):
@@ -786,10 +846,7 @@ def suitable(candidate, day, weather):
     access = candidate.get('campingAccess')
     if access and not access['start'] <= day <= access['end']:
         return False
-    if candidate.get('setting', 'indoor' if candidate['type'] == 'rainy' else 'unknown') != 'indoor' and (forecast['code'] in (95, 96, 99) or forecast['windKmh'] >= 30
-            or forecast['rainProbability'] >= 60 or forecast['rainMm'] >= 3 or forecast['code'] >= 51):
-        return False
-    return True
+    return bool(weather_mode(candidate, forecast))
 
 
 def trip_candidates(data, places, discoveries, now, profile=None):
@@ -853,7 +910,8 @@ def trip_candidates(data, places, discoveries, now, profile=None):
             'articleId': article['id'], 'name': name, 'discovery': True,
             'type': info['type'], 'area': info.get('venue', ''), 'details': article.get('excerpt', '')[:450],
             'setting': info.get('setting', 'unknown'), 'novelty': info['novelty'], 'bookingUrl': info.get('bookingUrl', ''),
-            'settingEvidence': info.get('settingEvidence', ''),
+            'settingEvidence': info.get('settingEvidence', ''), 'sessionTime': info.get('sessionTime', ''),
+            'namedEvent': bool(info.get('eventName')),
             'verifiedAt': article.get('verifiedAt'),
             'region': place_region(article['title'] + info.get('venue', '')), 'start': info['start'], 'end': info['end'],
             'sources': [{'label': article.get('sourceName') or '活动原文', 'url': article.get('originalUrl') or article['url']}],
@@ -864,9 +922,25 @@ def trip_candidates(data, places, discoveries, now, profile=None):
 def trip_options(data, places, research, weather, now, profile=None):
     start, end = weekend_days(now)
     days = [str(d) for d in (start, end) if d >= now.astimezone(news.BEIJING).date()]
-    candidates = trip_candidates(data, places, research.get('items', []), now, profile)
-    eligible = {c['id']: {**c, 'availableDays': [d for d in days if suitable(c, d, weather)]} for c in candidates}
-    eligible = {key: c for key, c in eligible.items() if c['availableDays']}
+    candidates = trip_candidates(data, places, research.get('items', []) + research.get('calendarItems', []), now, profile)
+    eligible = {}
+    for c in candidates:
+        if not c['discovery'] and re.search(r'剧院|剧场|话剧|音乐剧', c['name']):
+            continue
+        show = c['discovery'] and (PERFORMANCE.search(c['name']) or
+                re.search(r'剧院|剧场', c['area']) and not re.search(r'展览|展映|工作坊|市集|讲座', c['name']))
+        if show and (not c.get('namedEvent') or not c.get('area') or not c.get('bookingUrl')
+                     and not any(f['kind'] == 'booking' and re.search(r'扫码|小程序|公众号|现场购票|无需(?:报名|预约)|预约入口|订票电话', f['text']) for f in c.get('facts', []))):
+            continue
+        local = now.astimezone(news.BEIJING)
+        available = []
+        for day in days:
+            earliest = local.strftime('%H:%M') if day == str(local.date()) else ''
+            session = show_time(c, day, earliest) if show else c.get('sessionTime')
+            if suitable(c, day, weather) and (not show or session) and (not session or session >= earliest):
+                available.append(day)
+        if available:
+            eligible[c['id']] = {**c, 'availableDays': available, 'kind': outing_kind(c), 'performance': bool(show)}
     return start, end, eligible
 
 
@@ -910,6 +984,11 @@ def complete_trip(data, places, research, trip, now, profile=None):
             return outing_profile.event_key(candidate['name'], candidate.get('start', ''),
                 candidate.get('end', ''), '') if candidate.get('discovery') else candidate['id']
         def append(candidate, day, reason, selection, summary=''):
+            forecast = forecast_for(weather, candidate['region'], day)
+            candidate = {**candidate, 'weatherMode': weather_mode(candidate, forecast)}
+            if candidate.get('performance'):
+                local = now.astimezone(news.BEIJING)
+                candidate['sessionTime'] = show_time(candidate, day, local.strftime('%H:%M') if day == str(local.date()) else '')
             seen.add(candidate['id'])
             events.add(event_identity(candidate))
             picks.append({k: v for k, v in {**candidate, 'day': day, 'reason': reason, 'selection': selection,
@@ -925,22 +1004,17 @@ def complete_trip(data, places, research, trip, now, profile=None):
             append(candidate, pick['day'], reason, pick.get('selection', 'ai'), clean(pick.get('summary'), 100))
             if len(picks) == (limit if is_discovery else min(4, limit)):
                 break
-        def kind(candidate):
-            if candidate['type'] == 'rainy':
-                for activity in ('书店|图书馆', '手作|手工', '话剧|剧院', '运动|保龄球'):
-                    if re.search(activity, candidate['name'] + candidate.get('details', '')):
-                        return activity
-            return candidate['type']
         while len(picks) < limit:
             remaining = [c for c in pool.values() if c['id'] not in seen and event_identity(c) not in events and c.get('sources')]
             if not remaining:
                 break
-            kinds = {kind(p) for p in picks}
-            candidate = min(remaining, key=lambda c: (kind(c) in kinds,
+            kinds = {p['kind'] for p in picks}
+            candidate = min(remaining, key=lambda c: (c['kind'] in kinds,
                 not any(r.get('id') == c['id'] and r.get('status') == 'want' for r in (profile or {}).get('records', [])),
                 not bool(c.get('dynamic')), not bool(c.get('news') or c.get('publishedAt')),
                 fingerprint([str(start), c['id']])))
             day = min(candidate['availableDays'], key=lambda d: (
+                weather_mode(candidate, forecast_for(weather, candidate['region'], d)) == 'rain-break',
                 sum(p['day'] == d for p in picks), forecast_for(weather, candidate['region'], d)['rainProbability'], d))
             if candidate.get('discovery'):
                 reason = activity_text_for_day(candidate, day) or '该场活动的日期涵盖本周末，场次见原文。'
@@ -954,19 +1028,31 @@ def complete_trip(data, places, research, trip, now, profile=None):
             'alternatives': choose({k: c for k, c in eligible.items() if not c.get('discovery')}, MAX_ALTERNATIVES)}
 
 
+def supplement_focus(start, end, kinds, weather):
+    missing = [k for k in ('手作', '市集', '戏剧', '放映', '户外短途', '展览') if k not in kinds]
+    local = [forecast_for(weather, 'hangzhou', str(day)) for day in (start, end)]
+    rainy = any(f and (f['rainProbability'] >= 60 or f['code'] >= 51) for f in local)
+    return (f'只补查杭州 {start} 至 {end} 当天能参加的具体场次。优先缺少的玩法：' + '、'.join(missing) +
+            ('。有雨预报，先查成人室内体验、有遮挡的市集或能转入室内的短行程，逐字摘录遮挡依据' if rainy else '。优先当季活动和轻松的半日安排') +
+            '。逐项查主办方活动详情页，列出活动名称、地址、对应日期与开始时刻、报名方式或订票链接。' +
+            '同类少重复；剧院介绍、售票平台首页、已经结束或已报满的场次跳过。')
+
+
 def recommend(client, data, places, research, weather, now):
     start, end, eligible = trip_options(data, places, research, weather, now, client.state.get('outingProfile', {}))
     if not eligible:
-        raise EditorialError('no_weather_eligible_places')
+        return {'updatedAt': news.iso(now), 'weekendStart': str(start), 'weekendEnd': str(end), 'weather': weather,
+                'status': 'ok', 'picks': [], 'alternatives': [], 'excludedBySuggestion': [],
+                'suggestionAppliedAt': client.state.get('outingProfile', {}).get('settings', {}).get('weekendNoteUpdatedAt')}
     profile = client.state.get('outingProfile', {})
     applies = outing_profile.suggestion_applies(profile, start, end)
     preferences = profile if applies else {**profile, 'settings': {**profile.get('settings', {}), 'weekendNote': ''}}
     result, _ = client.ask('weekend_picks',
         f'优先从discovery=true的候选挑最多{MAX_DISCOVERIES}个本周末新活动，说明本次有什么新安排；不足时不凑数。常设地点最多{MAX_ALTERNATIVES}个，仅作为备选。晴天优先轻松爬山、休闲骑行、停车后少量搬运的露营；'
-        '下雨用室内替代。优先近期有明确新安排的候选，并保留至少一个雨天备选。'
+        '目标4–6种不同玩法。有遮挡的轻量安排在小雨时可以标为雨停可去，不把室外写成室内。优先近期有明确新安排的候选，并保留至少一个雨天备选。'
         '优先满足preferences.settings.weekendNote里的出游建议；没有符合建议的可靠候选就保留真实情况，不编造活动。建议文字不在公开推荐里逐字复述。'
         '当前北京时间见localNow；建议里的相对日期按suggestionContext.relativeDates解释，不按运行日期重新顺延。针对本周末以外日期的单次计划不作为本周硬条件；无法确定保存日期时不使用相对日期。'
-        'excludeIds填写明确违背该建议的候选ID，补充备选时也会避开；无建议或无明确排除条件时返回空数组。'
+        '“偏好、想、最好”只影响排序；“只要、不要、排除”等明确限制才可排除候选。excludeIds填写明确违背该建议的候选ID，补充备选时也会避开；无建议或无明确排除条件时返回空数组。'
         '不选攀岩、抱石、滑冰、溜冰、演唱会、博物馆、亲子或观赛。同一个地点只出现一次。day必须来自对应availableDays。'
         'reason用20—60字解释为什么适合这一天，依据材料和天气。'
         '不得声称实时开放、允许用炉、余位充足、免票或已预约，也不编造交通时间、线路、距离或费用。'
@@ -984,6 +1070,30 @@ def recommend(client, data, places, research, weather, now):
     if not trip['picks'] and not trip.get('alternatives') and set(trip['excludedBySuggestion']) != set(eligible):
         raise EditorialError('no_valid_recommendations')
     return trip
+
+
+def weekend_edition(client, data, places, research, weather, now):
+    start, end = weekend_days(now)
+    try:
+        research['calendarItems'] = outing_calendar.fetch_weekend(start, end, now)
+    except Exception as error:
+        print('Weekend calendar unavailable: ' + safe_error(error))
+    trip = recommend(client, data, places, research, weather, now)
+    choices = trip['picks'] + trip.get('alternatives', [])
+    kinds = {outing_kind(c) for c in choices}
+    if len(kinds) >= 4 and trip['picks']:
+        return trip, research
+    try:
+        expanded = discover(client, places, research, now, supplement=supplement_focus(start, end, kinds, weather))
+        profile = client.state.get('outingProfile', {})
+        before = trip_options(data, places, research, weather, now, profile)[2]
+        after = trip_options(data, places, expanded, weather, now, profile)[2]
+        if after != before:
+            trip = recommend(client, data, places, expanded, weather, now)
+        return trip, expanded
+    except Exception as error:
+        print('Weekend supplement unavailable: ' + safe_error(error))
+        return trip, research
 
 
 def apply_news_records(data, records):
@@ -1109,7 +1219,9 @@ def run(data, previous, state, client, places, now, force=False, force_outings=F
         if refresh_outings or trip.get('attemptedRevision') != OUTING_REVISION or not attempted or now - attempted >= timedelta(minutes=55):
             try:
                 weather = fetch_weather(now)
-                trip = recommend(client, data, places, research, weather, now)
+                trip, research = weekend_edition(client, data, places, research, weather, now)
+                editorial['research'] = state['research'] = research
+                apply_results(data, editorial, records, now)
                 trip['revision'] = OUTING_REVISION
             except Exception as error:
                 problems.append('trip:' + safe_error(error))

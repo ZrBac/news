@@ -173,6 +173,18 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     assert.match(await page.locator("#outing-recommendations").innerText(),/常设去处/);
     await page.locator(".trip-details > summary").first().click();
     assert.match(await page.locator("#outing-recommendations").innerText(),/常设地点 · 周末开放与余位待确认/);
+    await page.evaluate(packet => {
+      const t = packet.editorial.trip, original = t.picks[0];
+      Object.assign(t.weather.regions.hangzhou.days[0], {code:51,rainProbability:64,rainMm:0.3});
+      t.picks = [{...original,id:"event:shelter",name:"庭院市集",type:"market",setting:"mixed",
+        settingEvidence:"室内展厅与室外庭院",weatherMode:"rain-break",sessionTime:"14:00"},
+        {...original,id:"event:hill",name:"山脊徒步"}];
+      t.alternatives = [{...original,id:"place:theatre",type:"rainy",setting:"indoor",name:"杭州剧院",discovery:false}];
+      window.NewsEditorial.render(packet, {view:"local"}, s=>s);
+    }, packet);
+    assert.equal(await page.locator(".trip-discoveries > li").count(),1);
+    assert.match(await page.locator("#outing-recommendations").innerText(),/雨停可去/);
+    assert.match(await page.locator("#outing-recommendations").innerText(),/14:00/);
     await page.locator('.brand').click();
     await openNewsFilters(page);
     assert(await page.locator('#source-filter').isVisible(), 'news source controls return to their original position');

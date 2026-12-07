@@ -41,6 +41,24 @@
       "url": "https://www.byartmatters.com/",
       "domain": "byartmatters.com",
       "topics": "近期展览与成人公共活动，按官网日期核验"
+    },
+    {
+      "name": "浙江演艺集团剧院票务",
+      "url": "https://www.zjyy99.com/",
+      "domain": "zjyy99.com",
+      "topics": "具体剧目、杭州场次、开场时间和购票入口"
+    },
+    {
+      "name": "浙江图书馆活动",
+      "url": "https://www.zjlib.cn/activity",
+      "domain": "zjlib.cn",
+      "topics": "成人文化体验、放映与工作坊的报名安排"
+    },
+    {
+      "name": "浙江省数字文化馆",
+      "url": "https://www.zjart.com/",
+      "domain": "zjart.com",
+      "topics": "仅杭州及周边可报名参加的成人培训、手作与文化活动"
     }
   ]
 }

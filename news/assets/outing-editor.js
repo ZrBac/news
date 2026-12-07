@@ -83,12 +83,15 @@
       fresh(proof.checkedAt, 7 * 24, now) && fresh(proof.publishedAt, 30 * 24, now) &&
       proof.start <= p.day && p.day <= proof.end);
   }
+  function sessionAvailable(p, now) {
+    return !p.sessionTime || typeof p.sessionTime === "string" && Date.parse(p.day + "T" + p.sessionTime.padStart(5, "0") + ":00+08:00") + 60000 > now;
+  }
   function clockSignature(data) {
     const now = Date.now(), trip = data.editorial?.trip;
     const rows = (Array.isArray(trip?.picks) ? trip.picks : []).concat(Array.isArray(trip?.alternatives) ? trip.alternatives : []);
     return JSON.stringify([dayOf(new Date(now).toISOString()), fresh(trip?.weather?.updatedAt,24,now),
       fresh(trip?.weather?.updatedAt,48,now), rows.filter(p => p && typeof p === 'object')
-        .map(p => [window.OutingLibrary.newlyAdded(p, now), campingEligible(p, now), bookingEligible(p, now), p.discovery ? fresh(p.verifiedAt,48,now) : !p.dynamic || fresh(p.verifiedAt,7*24,now)])]);
+        .map(p => [sessionAvailable(p, now), window.OutingLibrary.newlyAdded(p, now), campingEligible(p, now), bookingEligible(p, now), p.discovery ? fresh(p.verifiedAt,48,now) : !p.dynamic || fresh(p.verifiedAt,7*24,now)])]);
   }
   let lastRender, clockState, visiblePicks = new Map();
   function render(data, state, formatTime) {
@@ -129,10 +132,14 @@
     const candidates = trip.picks.concat(trip.alternatives || []).filter((p) => {
       if (!p || typeof p !== "object") return false;
       const weather = forecast(trip, p);
-      return typeof p.name === "string" && typeof p.reason === "string" && p.day >= today &&
+      if (!p.discovery && /剧院|剧场|话剧|音乐剧/.test(p.name)) return false;
+      if (p.discovery && (p.performance || /话剧|舞台剧|音乐剧|脱口秀|即兴喜剧|相声专场|戏剧演出|舞剧/.test(p.name)) &&
+          (!p.sessionTime || !(url(p.bookingUrl) || p.facts?.some(f => f.kind === "booking")))) return false;
+      return typeof p.name === "string" && typeof p.reason === "string" && p.day >= today && sessionAvailable(p, now) &&
         p.day >= trip.weekendStart && p.day <= trip.weekendEnd && weather &&
         [weather.low, weather.high, weather.rainProbability, weather.rainMm, weather.windKmh, weather.code].every(Number.isFinite) &&
-        ((p.setting === "indoor" || (!p.setting && p.type === "rainy")) || (weather.code < 51 && weather.rainProbability < 60 && weather.rainMm < 3 && weather.windKmh < 30)) &&
+        ((p.setting === "indoor" || (!p.setting && p.type === "rainy")) || (weather.code < 51 && weather.rainProbability < 60 && weather.rainMm < 3 && weather.windKmh < 30) ||
+        (p.weatherMode === "rain-break" && p.settingEvidence && [0,1,2,3,51,53,61,80].includes(weather.code) && weather.rainMm < 3 && weather.windKmh < 30)) &&
         (!p.discovery || fresh(p.verifiedAt,48,now)) &&
         (!p.dynamic || fresh(p.verifiedAt,7*24,now)) && campingEligible(p, now) && bookingEligible(p, now) &&
         Array.isArray(p.sources) && p.sources.some(s => url(s.url)) &&
@@ -143,11 +150,12 @@
       .sort((a, b) => Number(confirmed(b)) - Number(confirmed(a))).slice(0, 12);
     const backups = candidates.filter(p => p.discovery !== true).slice(0, 12);
     const combined = [], used = new Set();
-    const kind = p => p.discovery ? /手作|手工|工坊|缝纫/.test(p.name)?'手作':p.type : p.type==='rainy' ? /手作|手工|拼豆|陶艺|缝纫/.test(p.name)?'手作':/剧院|剧场|话剧/.test(p.name)?'culture':/书店|图书馆/.test(p.name)?'阅读':'运动' : p.type;
-    for (const group of [picks.filter(confirmed), picks.filter(p => !confirmed(p)), backups]) {
-      for (const p of group) if (!used.has(kind(p))) { combined.push(p); used.add(kind(p)); }
-      for (const p of group) if (!combined.includes(p)) combined.push(p);
+    const kind = p => p.kind || (p.discovery ? /手作|手工|工坊|缝纫/.test(p.name)?'手作':p.type : p.type==='rainy' ? /手作|手工|拼豆|陶艺|缝纫/.test(p.name)?'手作':/剧院|剧场|话剧/.test(p.name)?'culture':/书店|图书馆/.test(p.name)?'阅读':'运动' : p.type);
+    const ranked = [...picks.filter(confirmed), ...picks.filter(p => !confirmed(p)), ...backups];
+    for (const p of ranked) {
+      if (!used.has(kind(p))) { combined.push(p); used.add(kind(p)); }
     }
+    for (const p of ranked) if (!combined.includes(p)) combined.push(p);
     const suggestions=combined.slice(0,12);
     visiblePicks = new Map(candidates.map(p => [p.id, p]));
     panel.hidden = false;
@@ -171,9 +179,9 @@
       const lead = description || (primary ? "具体场次见主办方公告。" : "开放时间与路线见地点资料。");
       const map = url(p.mapUrl) || (p.area ? "https://uri.amap.com/search?city=杭州&keyword=" + encodeURIComponent(p.area) : "");
       return `<li data-trip-key="${esc(key)}" data-outing-id="${esc(p.id)}"${index > 3 ? ` data-trip-extra${moreOpen ? "" : " hidden"}` : ""}>
-        <p class="trip-kind">${primary?"限时活动":window.OutingLibrary.newlyAdded(p, now)?"新收录":"常设去处"} · ${esc({indoor:"室内",outdoor:"室外",mixed:"含室外区域",unknown:"场地待确认"}[p.setting] || "场地待确认")}</p>
+        <p class="trip-kind">${primary?"限时活动":window.OutingLibrary.newlyAdded(p, now)?"新收录":"常设去处"} · ${esc({indoor:"室内",outdoor:"室外",mixed:"含室外区域",unknown:"场地待确认"}[p.setting] || "场地待确认")}${p.weatherMode === "rain-break" ? " · 雨停可去" : ""}</p>
         <h3>${esc(p.name)}</h3><p class="trip-reason">${esc(lead.slice(0,110))}</p>
-        <p class="trip-location">${esc(p.day.slice(5).replace('-','/'))} · ${esc(p.area || region.name)}</p>
+        <p class="trip-location">${esc(p.day.slice(5).replace('-','/'))}${p.sessionTime ? " " + esc(p.sessionTime) : ""} · ${esc(p.area || region.name)}</p>
         <div class="trip-actions"><details class="trip-details"${expanded.has(key) ? " open" : ""}><summary>详情</summary>
           <p class="trip-weather">${esc(region.name)} · ${esc(p.day.slice(5))} ${esc(weatherNames[w.code] || "天气预报")} ${esc(Math.round(w.low))}—${esc(Math.round(w.high))}℃ · 降水概率 ${esc(w.rainProbability)}%</p>
           <p class="trip-note">预报获取于 ${esc(formatTime(trip.weather.updatedAt))}</p>

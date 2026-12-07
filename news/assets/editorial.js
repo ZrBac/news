@@ -96,5 +96,12 @@
     });
     return [...groups.values()];
   }
-  window.NewsEditorial = {metadata, detail, group};
+  function weekendDays(today) {
+    const start = new Date(today + "T12:00:00Z");
+    start.setUTCDate(start.getUTCDate() - ((start.getUTCDay() + 6) % 7) + 5);
+    const end = new Date(start);
+    end.setUTCDate(end.getUTCDate() + 1);
+    return [start.toISOString().slice(0, 10), end.toISOString().slice(0, 10)];
+  }
+  window.NewsEditorial = {metadata, detail, group, weekendDays};
 })();

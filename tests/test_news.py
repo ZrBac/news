@@ -481,6 +481,17 @@ class FeedTests(unittest.TestCase):
 
 
 class BuildTests(unittest.TestCase):
+    def test_outing_health_requires_a_verified_edition_for_its_beijing_weekend(self):
+        from build_news import outings_checked_at
+        stamp = '2026-12-06T16:01:00Z'  # Already Monday in Hangzhou.
+        trip = {'status':'ok', 'updatedAt':stamp, 'weather':{'updatedAt':stamp}, 'picks':[],
+                'weekendStart':'2026-12-12', 'weekendEnd':'2026-12-13'}
+        self.assertEqual(outings_checked_at(trip), stamp)
+        for patch in [{'weekendStart':'2026-12-05','weekendEnd':'2026-12-06'}, {'status':'unavailable'},
+                      {'updatedAt':None}, {'weather':{}}, {'weather':{'updatedAt':'2026-12-03T16:00:00Z'}}]:
+            with self.subTest(patch=patch):
+                self.assertIsNone(outings_checked_at({**trip, **patch}))
+
     def test_dated_search_index_contains_the_displayed_summary_of_an_archived_story(self):
         import build_news
         articles = [{'id': str(i), 'title':'新闻'+str(i), 'category':'general',

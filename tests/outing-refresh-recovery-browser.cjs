@@ -189,6 +189,30 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     await page.waitForFunction(()=>document.querySelector("#outing-refresh-notice").textContent.includes("已停止等待"));
     assert.equal(await page.locator("#refresh-outings").isDisabled(),false);
     assert.equal(posts,4,"waking up never resubmits the search");
+    await context.close();
+    await start();
+    await page.evaluate(()=>{
+      Date.now=()=>Date.parse("2026-11-09T01:12:00Z");
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    const panel=page.locator("#outing-recommendations");
+    await page.waitForFunction(()=>document.querySelector("#outing-recommendations").textContent.includes("还未读到本周末的推荐"));
+    assert.match(await panel.innerText(),/11\/14—11\/15/);
+    assert.match(await panel.innerText(),/上期推荐已于 11\/08 结束/);
+    assert.equal(await panel.locator(".trip-list li").count(),0);
+    fresh=structuredClone(packet);
+    fresh.updatedAt=fresh.editorial.trip.updatedAt=fresh.editorial.trip.weather.updatedAt="2026-11-09T01:13:00Z";
+    const trip=fresh.editorial.trip;
+    trip.weekendStart=trip.weather.regions.hangzhou.days[0].date=trip.alternatives[0].day="2026-11-14";
+    trip.weekendEnd="2026-11-15";
+    trip.alternatives[0].name="新一周的体验";
+    published=true;
+    await page.evaluate(()=>{
+      Date.now=()=>Date.parse("2026-11-09T01:16:00Z");
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await panel.getByRole("heading",{name:"新一周的体验"}).waitFor();
+    assert.equal(posts,4,"a Monday publication reaches an open page with only reads");
     assert.deepEqual(errors,[]);
     console.log("Weekend refresh recovery: press, reopen, lost acknowledgement, publication, unrelated runs and the deadline across phone sleep passed.");
   } finally { await browser.close(); }

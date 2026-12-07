@@ -153,6 +153,8 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
       document.dispatchEvent(new Event('visibilitychange'));
     });
     assert.equal(await page.locator('.trip-list').count(),0,'resuming an offline page rechecks expired forecasts without another user click');
+    assert.match(await page.locator('#outing-recommendations').innerText(), /天气预报需要更新/);
+    assert.match(await page.locator('#outing-recommendations').innerText(), /离线/);
     if (await page.locator('#outing-library').getAttribute('open') === null) await page.locator('#outing-library > summary').click();
     await page.locator('#outing-filter-toggle').click();
     await page.locator('[data-outing-type="outdoor"]').click();

@@ -146,11 +146,7 @@
     return info;
   }
   function outingWeekend() {
-    const start = new Date(dayOf(Date.now()) + "T12:00:00Z");
-    start.setUTCDate(start.getUTCDate() - ((start.getUTCDay() + 6) % 7) + 5);
-    const end = new Date(start);
-    end.setUTCDate(end.getUTCDate() + 1);
-    return [start.toISOString().slice(0, 10), end.toISOString().slice(0, 10)];
+    return window.NewsEditorial.weekendDays(dayOf(Date.now()));
   }
   function outingLabel(article) {
     const activity = outingActivity(outingInfo(article).type, article.title);
@@ -2753,8 +2749,10 @@
   }
   function finishOutingRefresh(data, job) {
     const trip = data?.editorial?.trip, updated = Date.parse(trip?.updatedAt);
+    const [start, end] = outingWeekend();
     const applied = !job.suggestionStamp || Date.parse(trip?.suggestionAppliedAt) >= Date.parse(job.suggestionStamp);
-    if (trip?.status !== "ok" || !(Date.parse(data.updatedAt) > job.baseline && updated > job.tripBaseline) ||
+    if (trip?.status !== "ok" || trip.weekendStart !== start || trip.weekendEnd !== end ||
+        !(Date.parse(data.updatedAt) > job.baseline && updated > job.tripBaseline) ||
         updated < (job.requestedAt || job.startedAt) - 5000 || !applied) return false;
     if (data !== state.data && (!data.toolOnly || !state.data || state.data.toolOnly)) showData(data);
     $("#load-notice").hidden = true;
@@ -2982,7 +2980,17 @@
     }
     resumeOutingRefresh();
   });
-  window.addEventListener("pageshow", resumeOutingRefresh);
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) resumeOutingRefresh(); });
-  setInterval(resumeOutingRefresh, 30000);
+  let weekendEditionChecked = 0;
+  function revisitOutings() {
+    resumeOutingRefresh();
+    if (document.hidden || !navigator.onLine || state.view !== "local" || state.outingMode === "tonight" ||
+        !$("#outing-recommendations").dataset.awaitingEdition || outingRefreshJob?.stage === "pending" ||
+        refreshing || loading || toolJob || readerJob || pendingView || Date.now() - weekendEditionChecked < 120000) return;
+    weekendEditionChecked = Date.now();
+    // Read published data only. Opening or returning to this page must never start a search.
+    load({checkVersion:true});
+  }
+  window.addEventListener("pageshow", revisitOutings);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) queueMicrotask(revisitOutings); });
+  setInterval(revisitOutings, 30000);
 })();

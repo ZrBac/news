@@ -19,7 +19,24 @@ sys.path.insert(0, str(ROOT / 'scripts'))
 import collect_news as news
 import news_trends
 import outing_catalog
+from collect_weekend import weekend_days
 from site_config import https_origin, site_origin, site_url
+
+
+def outings_checked_at(trip):
+    if not isinstance(trip, dict) or trip.get('status') != 'ok' or not isinstance(trip.get('picks'), list):
+        return None
+    stamp = trip.get('updatedAt')
+    checked = news.parse_date(stamp) if isinstance(stamp, str) else None
+    weather = trip.get('weather')
+    weather_stamp = weather.get('updatedAt') if isinstance(weather, dict) else None
+    forecast = news.parse_date(weather_stamp) if isinstance(weather_stamp, str) else None
+    if not checked or not forecast or not -timedelta(minutes=5) <= checked - forecast <= timedelta(hours=48):
+        return None
+    start, end = weekend_days(checked)
+    if (trip.get('weekendStart'), trip.get('weekendEnd')) == (str(start), str(end)):
+        return stamp
+    return None
 
 
 def build_places(template):
@@ -558,8 +575,10 @@ def main():
     updated_at = data['updatedAt']
     if datetime.fromisoformat(updated_at.replace('Z', '+00:00')).tzinfo is None:
         raise SystemExit('News timestamp must include a timezone')
+    outing_time = outings_checked_at((data.get('editorial') or {}).get('trip'))
     (output / 'data/status.json').write_text(json.dumps({
         'updatedAt': updated_at, 'newsCheckedAt': data.get('newsCheckedAt', updated_at),
+        **({'outingsCheckedAt': outing_time} if outing_time else {}),
         'sections': sections,
         **({'siteRevision': os.environ['SITE_COMMIT']} if os.environ.get('SITE_COMMIT') else {})}) + '\n')
     items = ''.join(f'<item><title>{escape(a["title"])}</title><link>{escape(a["url"])}</link><guid>{escape(a["url"])}</guid><pubDate>{format_datetime(datetime.fromisoformat(a["publishedAt"].replace("Z", "+00:00")))}</pubDate><description>{escape(a["excerpt"])}</description></item>' for a in data['articles'][:50])

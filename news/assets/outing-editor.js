@@ -100,18 +100,31 @@
       (details) => details.closest("li").dataset.tripKey));
     const moreOpen = panel.querySelector("[data-trip-more]")?.getAttribute("aria-expanded") === "true";
     panel.hidden = true;
+    delete panel.dataset.awaitingEdition;
     panel.innerHTML = "";
-    const profileOnly = () => { panel.hidden = false; panel.innerHTML = `<p class="trip-note">本周推荐正在核对；可以先从地点库选玩法。</p>`; window.OutingProfile?.sync(false); };
     if (state.view !== "local" || state.outingMode === "tonight") return;
     const trip = data.editorial && data.editorial.trip;
     const now = Date.now(), today = dayOf(new Date(now).toISOString());
-    if (!trip || !validDate(trip.updatedAt) ||
-        !Array.isArray(trip.picks) || !/^\d{4}-\d{2}-\d{2}$/.test(trip.weekendStart) ||
-        !/^\d{4}-\d{2}-\d{2}$/.test(trip.weekendEnd) || trip.weekendEnd < today ||
-        Date.parse(trip.weekendStart) - Date.parse(today) > 6 * 86400000) return profileOnly();
+    const [start, end] = window.NewsEditorial.weekendDays(today);
+    const shortDate = date => date.slice(5).replace("-", "/");
+    const heading = `<div class="trip-heading"><h2>本周可选</h2><span>${shortDate(start)}—${shortDate(end)}</span></div>`;
+    const unavailable = reason => {
+      const action = navigator.onLine ? "可在下方「调整推荐」里重新找一批。" : "联网后可查看更新，离线时可浏览「自己找地方」。";
+      panel.hidden = false;
+      panel.dataset.awaitingEdition = "true";
+      panel.innerHTML = heading + `<p class="trip-note">${esc(reason)}${action}</p>`;
+      window.OutingProfile?.sync(false);
+    };
+    if (trip?.weekendStart !== start || trip.weekendEnd !== end || !validDate(trip.updatedAt) || !Array.isArray(trip.picks)) {
+      const previousEnd = trip?.weekendEnd;
+      const previous = /^\d{4}-\d{2}-\d{2}$/.test(previousEnd) && previousEnd < today ? `上期推荐已于 ${shortDate(previousEnd)} 结束。` : "";
+      return unavailable(previous + "还未读到本周末的推荐。");
+    }
     // Stale forecasts can be read offline with their timestamp, for at most 48h.
     // After that only the existing place references and dated source stories remain.
-    if (!trip.weather || !fresh(trip.weather.updatedAt,48,now)) return profileOnly();
+    if (!validDate(trip.weather?.updatedAt)) return unavailable("本周末的天气预报暂缺。");
+    if (!fresh(trip.weather.updatedAt,48,now))
+      return unavailable(`本周末的天气预报需要更新，上次获取于 ${formatTime(trip.weather.updatedAt)}。`);
     const stale = now - Date.parse(trip.weather.updatedAt) > 24 * 3600000 || trip.status !== "ok";
     const candidates = trip.picks.concat(trip.alternatives || []).filter((p) => {
       if (!p || typeof p !== "object") return false;
@@ -180,7 +193,7 @@
         <button class="text-button trip-want" data-outing-feedback="want" aria-pressed="${record?.status==='want'}">${record?.status==='want'?'已想去':'想去'}</button></div>
       </li>`;
     }).join("");
-    panel.innerHTML = `<div class="trip-heading"><h2>本周可选</h2><span>${esc(trip.weekendStart.slice(5).replace('-','/'))}—${esc(trip.weekendEnd.slice(5).replace('-','/'))}</span></div>
+    panel.innerHTML = `${heading}
       <p class="trip-note">${suggestions.length} 个选择 · ${suggestions.filter(p=>p.discovery).length} 个限时活动 · ${updated} 核对${stale?' · 本轮暂未更新完成':''}</p>
       ${suggestions.length?`<ul class="trip-list trip-discoveries">${cards(suggestions)}</ul>`:'<p class="trip-empty">暂未核实到符合建议、日期和天气条件的安排，可以调整建议或自己找地方。</p>'}
       ${suggestions.length>4?`<button class="text-button" data-trip-more aria-expanded="${moreOpen}">${moreOpen?'收起':`再看 ${suggestions.length-4} 个选择`}</button>`:''}`;

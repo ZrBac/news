@@ -45,7 +45,7 @@ function harness(t, initial = {}) {
   t.mock.method(globalThis, "fetch", async (url, options) => {
     if (url.startsWith(h.env.NEWS_SITE_URL + "/data/status.json?")) {
       if (h.fail === "health") return new Response("", { status: 502 });
-      return Response.json({ updatedAt: h.updatedAt, newsCheckedAt:h.newsCheckedAt, outingsCheckedAt:h.outingsCheckedAt });
+      return Response.json({ updatedAt: h.updatedAt, newsCheckedAt:h.newsCheckedAt, outingsCheckedAt:h.outingsCheckedAt, marketCheckedAt:h.marketCheckedAt });
     }
     if (url === "https://api.github.com/repos/ZrBac/news/actions/runs/456")
       return Response.json(h.outingRun || {id:456,status:"queued"});
@@ -121,7 +121,7 @@ test("parallel manual and scheduled requests dispatch once; cooldown survives re
   assert.equal(h.dispatches, 1);
 });
 
-test("two-hour scheduler shares manual concurrency and skips an already collected slot", async t => {
+test("three-hour scheduler shares manual concurrency and skips an already collected slot", async t => {
   const h=harness(t);
   h.expectedDispatch={ref:"main",inputs:{news_mode:"auto"}};
   const results=await Promise.all([h.result('periodic'),h.result('trigger'),h.result('periodic')]);
@@ -130,7 +130,7 @@ test("two-hour scheduler shares manual concurrency and skips an already collecte
   h.updatedAt=iso(Date.now());
   h.advance(30*60_000);
   assert.equal((await h.result('periodic')).status,'fresh');
-  h.advance(40*60_000);
+  h.advance(100*60_000);
   await h.result('periodic');
   assert.equal(h.dispatches,2);
 });
@@ -144,7 +144,7 @@ test("the 09:00 discovery slot can refresh a half-hour-old publication", async t
   assert.equal(h.dispatches,1);
 });
 
-test("a full Beijing day has seven news runs, two outing runs and no overnight recovery", async t => {
+test("a full Beijing day has five news runs, one joint daily refresh and no overnight recovery", async t => {
   const h=harness(t), midnight=Date.parse('2026-09-25T00:00:00+08:00');
   h.advance(midnight-Date.now());
   h.updatedAt=h.newsCheckedAt=iso(midnight-3*HOUR+5*60_000);
@@ -154,34 +154,35 @@ test("a full Beijing day has seven news runs, two outing runs and no overnight r
     const before=h.dispatches;
     h.expectedDispatch={ref:'main',inputs:{news_mode:'auto'}};
     // Guard against stray/duplicate deliveries, including outside the window.
-    await worker.scheduled({cron:'0 1,3,5,7,9,11,13 * * *'},h.env);
+    await worker.scheduled({cron:'0 1,4,7,10,13 * * *'},h.env);
     if(h.dispatches>before) {
       slots.push(hour);
       h.updatedAt=h.newsCheckedAt=iso(Date.now()+5*60_000);
     }
-    if (hour===9 || hour===16) {
-      if (hour===9) h.advance(12*60_000);
-      h.expectedDispatch={ref:'main',inputs:{news_mode:'skip'}};
-      const cron=hour===9 ? '12 1 * * *' : '0 8 * * *';
+    if (hour===9) {
+      h.advance(12*60_000);
+      h.expectedDispatch={ref:'main',inputs:{news_mode:'daily'}};
+      const cron='12 1 * * *';
       await worker.scheduled({cron},h.env);
       await worker.scheduled({cron},h.env);
       outings.push(hour);
       assert.equal(h.dispatches,slots.length+outings.length);
-      h.updatedAt=h.outingsCheckedAt=iso(Date.now()+3*60_000);
+      h.updatedAt=h.outingsCheckedAt=h.marketCheckedAt=iso(Date.now()+3*60_000);
     }
     h.advance(midnight+hour*HOUR+37*60_000-Date.now());
     await worker.scheduled({cron:'37 1-13 * * *'},h.env);
     assert.equal(h.dispatches,slots.length+outings.length,'healthy slots never need an extra paid run');
   }
-  assert.deepEqual(slots,[9,11,13,15,17,19,21]);
-  assert.deepEqual(outings,[9,16]);
+  assert.deepEqual(slots,[9,12,15,18,21]);
+  assert.deepEqual(outings,[9]);
 });
 
 test("a missed weekend edition catches up once per slot regardless of a fresh news publication",async t=>{
   const h=harness(t);
   h.updatedAt=h.newsCheckedAt=iso(NOW);
-  h.outingsCheckedAt=iso(NOW-18*HOUR);
-  h.expectedDispatch={ref:"main",inputs:{news_mode:"skip"}};
+  h.outingsCheckedAt=iso(NOW);
+  h.marketCheckedAt=iso(NOW-18*HOUR);
+  h.expectedDispatch={ref:"main",inputs:{news_mode:"daily"}};
   h.runs=[{id:123,status:"in_progress",created_at:iso(NOW-1000)}];
   assert.equal((await h.result("check-outings")).status,"run_active");
   h.runs=[];h.advance(11000);
@@ -189,9 +190,9 @@ test("a missed weekend edition catches up once per slot regardless of a fresh ne
   assert.equal(h.dispatches,1);
   h.restart();h.advance(HOUR);
   assert.equal((await h.result("check-outings")).status,"retry_limit");
-  h.outingsCheckedAt=iso(Date.now());
+  h.marketCheckedAt=iso(Date.now());
   assert.equal((await h.result("check-outings")).status,"fresh");
-  h.advance(6*HOUR);
+  h.advance(24*HOUR);
   assert.equal((await h.result("check-outings")).status,"running","a new slot has its own recovery budget");
   assert.equal(h.dispatches,2);
 });
@@ -233,6 +234,7 @@ test("timed-out dispatch consumes manual and recovery budgets across restarts", 
 test("recovery stops after three attempts and resumes after a new publication", async (t) => {
   const h = harness(t);
   h.expectedDispatch={ref:"main",inputs:{news_mode:"auto"}};
+  h.advance(37 * 60_000);
   for (let i = 0; i < 3; i++) {
     assert.equal((await h.result("check")).status, "dispatched");
     h.advance(2 * HOUR + 1);

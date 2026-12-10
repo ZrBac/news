@@ -185,7 +185,7 @@
       ${choices.length > 3 ? `<button class="text-button" data-tonight-more aria-expanded="${expanded}">${expanded ? "收起" : `再看 ${choices.length - 3} 个安排`}</button>` : ""}
 
       <details class="trip-attribution"${attributionOpen ? " open" : ""}><summary>安排怎么更新</summary><p class="trip-note">每天为尚未开始的居家项目整理一次起步选题${homeCurrent ? `，今天 ${esc(formatTime(home.updatedAt))} 已整理` : "，当前使用内置安排"}。有进展的项目按上次记录继续，不每天换题；刷新和“换一组”不影响记录。时长为建议预留。</p>
-      <p class="trip-note">晚间活动随每天9点、16点的补充检索更新，实际发布可能延迟；只展示日期与晚间起止时刻明确的场次。附近备选是找场建议，营业与费用尚需确认。${data.editorial?.tonight?.researchedAt ? `最近检索 ${esc(formatTime(data.editorial.tonight.researchedAt))}。` : ""}</p>
+      <p class="trip-note">晚间活动随每天 09:12的补充检索更新，实际发布可能延迟；只展示日期与晚间起止时刻明确的场次。附近备选是找场建议，营业与费用尚需确认。${data.editorial?.tonight?.researchedAt ? `最近检索 ${esc(formatTime(data.editorial.tonight.researchedAt))}。` : ""}</p>
       <p class="trip-note">有进展的项目优先，仍按到家时间、精力和天气筛选；“喜欢”优先，“不感兴趣”隐藏但保留进展，可在去处记录里撤销。普通活动“玩过”后7天内少重复。休息不需要记录。已缓存的文字可离线阅读，地图、来源和音乐视频需联网或提前下载。${weather ? `<a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">天气：Open-Meteo</a> · ${esc(formatTime(weather.updatedAt))} 获取，为19—22点区域预报。` : ""}</p></details>`;
     // A background sync can finish while the native file picker is open. Keep
     // its original input attached so selecting a file still dispatches change.

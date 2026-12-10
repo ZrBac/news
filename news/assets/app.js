@@ -237,7 +237,7 @@
         .pop();
       const failed = statuses.some((record) => record.status === "unavailable");
       summary.textContent =
-        "近期消息随日间资讯更新检查；每天 9 点、16 点按地点补充检索。" +
+        "近期消息随日间资讯更新检查；每天 09:12按地点补充检索。" +
         (latest ? `最近检索 ${formatTime(latest)}。` : "等待首次检索。") +
         (failed ? "部分检索暂未成功，已有消息继续保留。" : "") +
         (summary.dataset.placeUpdatesSummary === "camping"
@@ -378,7 +378,7 @@
         .join("")}</div>
       ${state.outingType === "outdoor" ? `<div class="outing-subtypes" role="group" aria-label="户外玩法">${Object.entries({ all: "全部户外", ...outingKinds }).map(([key, label]) => `<button data-outing-kind="${key}" aria-pressed="${state.outingKind === key}">${escape(label)}</button>`).join("")}</div>` : ""}
       <details class="outing-update-info"${updatesOpen ? " open" : ""}><summary>更新说明</summary>
-      <p class="outing-checked">每天9点、16点左右检查活动和地点来源，并补充检索（北京时间，采集发布需要几分钟）。${escape(researched || last)}活动时间与报名以原文为准。</p></details>${campingNote}`;
+      <p class="outing-checked">每天 09:12左右检查活动和地点来源，并补充检索（北京时间，采集发布需要几分钟）。${escape(researched || last)}活动时间与报名以原文为准。</p></details>${campingNote}`;
     return referenceCount;
   }
   // Reuse the same controls and event listeners in news and outings. DOM order
@@ -1577,7 +1577,7 @@
     if (hour < 9) {
       deadline.setUTCDate(deadline.getUTCDate() - 1);
       deadline.setUTCHours(21, 0, 0, 0);
-    } else deadline.setUTCHours(Math.min(21, hour % 2 ? hour : hour - 1), 0, 0, 0);
+    } else deadline.setUTCHours(Math.min(21, hour - hour % 3), 0, 0, 0);
     const stale = Date.parse(newsCheckedAt) < deadline.getTime() - 8 * 3600000;
     const latestPublished = state.data.articles.reduce(
       (date, a) => Math.max(date, Date.parse(a.publishedAt)),
@@ -1589,7 +1589,7 @@
       `${escape(checked)}<span class="update-detail">${escape(detail)}</span>`;
     $("#update-status").setAttribute("aria-label", checked + detail);
     $("#update-status").title =
-      "最近检查为资讯源抓取时间，最新文章为已收录文章的发布时间。每天9、11、13、15、17、19、21点检查，夜间暂停；采集发布可能延迟，时间均为北京时间。";
+      "最近检查为资讯源抓取时间，最新文章为已收录文章的发布时间。每天9、12、15、18、21点检查，夜间暂停；采集发布可能延迟，时间均为北京时间。";
     const dates = state.data.articles.map((a) => dayOf(a.publishedAt)).sort();
     if (dates.length)
       $("#date-filter").min = state.data.archive?.oldest
@@ -1911,7 +1911,7 @@
     sourceDialogToken++;
     $("#dialog-title").textContent = "关于本站";
     $("#dialog-content").innerHTML =
-      '<p>个人新闻订阅页，汇总综合、财经、民生、科技、AI、模型、文娱、游戏、体育和杭州房市资讯，每天北京时间9—21点每两小时检查更新。顶部「去处」提供晚间安排与杭州及周边的周末玩法。</p><h3>排序与分类</h3><p>新闻按来源标注的发布时间排列。模型栏目筛选模型发布、升级与开放消息，标题识别可能遗漏；普通产品功能更新与发布传闻不收录到该栏目。每日速览优先展示重大公共消息，再兼顾不同分类与来源，最多 10 条，不代表点击热度排名。</p><h3>内容与收藏</h3><p>标题和原始摘要来自对应资讯源，部分短摘要经 AI 整理并标注，点击标题可核对原文。收藏仅保存在当前浏览器，不会跨设备同步。</p><p><a href="https://github.com/ZrBac/news/issues" target="_blank" rel="noopener noreferrer">问题反馈</a></p>';
+      '<p>个人新闻订阅页，汇总综合、财经、民生、科技、AI、模型、文娱、游戏、体育和杭州房市资讯，每天北京时间9—21点每三小时检查更新。顶部「去处」提供晚间安排与杭州及周边的周末玩法。</p><h3>排序与分类</h3><p>新闻按来源标注的发布时间排列。模型栏目筛选模型发布、升级与开放消息，标题识别可能遗漏；普通产品功能更新与发布传闻不收录到该栏目。每日速览优先展示重大公共消息，再兼顾不同分类与来源，最多 10 条，不代表点击热度排名。</p><h3>内容与收藏</h3><p>标题和原始摘要来自对应资讯源，部分短摘要经 AI 整理并标注，点击标题可核对原文。收藏仅保存在当前浏览器，不会跨设备同步。</p><p><a href="https://github.com/ZrBac/news/issues" target="_blank" rel="noopener noreferrer">问题反馈</a></p>';
     $("#info-dialog").showModal();
   }
   function theme(value) {

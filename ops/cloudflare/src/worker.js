@@ -8,11 +8,11 @@ const WORKFLOW = "/workflows/news.yml";
 const BRANCH = "main";
 const MANUAL_INTERVAL = 900_000;
 const RECOVERY_INTERVAL = 7_200_000;
-const NEWS_CRON = "0 1,3,5,7,9,11,13 * * *";
-const OUTINGS_CRONS = ["12 1 * * *", "0 8 * * *"];
+const NEWS_CRON = "0 1,4,7,10,13 * * *";
+const DAILY_CRON = "12 1 * * *";
 const WATCHDOG_CRON = "37 1-13 * * *";
-const NEWS_HOURS = [9, 11, 13, 15, 17, 19, 21];
-const OUTINGS_HOURS = [9, 16];
+const NEWS_HOURS = [9, 12, 15, 18, 21];
+const DAILY_HOURS = [9];
 
 function daytimeSlot(now, hours) {
   const china = new Date(now + 8 * 3_600_000), hour = china.getUTCHours();
@@ -242,7 +242,7 @@ export default {
     }
   },
   async scheduled(_event, env) {
-    if (env.SCHEDULE_ENABLED === "true" && (_event.cron === NEWS_CRON || OUTINGS_CRONS.includes(_event.cron))) {
+    if (env.SCHEDULE_ENABLED === "true" && (_event.cron === NEWS_CRON || _event.cron === DAILY_CRON)) {
       const response = await coordinator(env).fetch("https://internal/" + (_event.cron === NEWS_CRON ? "periodic" : "periodic-outings"));
       if (!response.ok) throw new Error("scheduled_refresh_failed");
       console.log(JSON.stringify({event:"scheduled_refresh", ...await response.json()}));
@@ -292,9 +292,9 @@ export class NewsCoordinator {
         if (action === "/periodic" && this.env.SCHEDULE_ENABLED === "true")
           return json(await this.periodic());
         if (action === "/periodic-outings" && this.env.SCHEDULE_ENABLED === "true")
-          return json(await this.periodicOutings(false));
+          return json(await this.periodicDaily(false));
         if (action === "/check-outings" && this.env.WATCHDOG_ENABLED === "true" && this.env.SCHEDULE_ENABLED === "true")
-          return json(await this.periodicOutings(true));
+          return json(await this.periodicDaily(true));
         return json({ status: "not_found" }, 404);
       } catch {
         // Avoid retry storms on expired credentials or an upstream outage. No secrets in logs.
@@ -503,9 +503,9 @@ export class NewsCoordinator {
     if (updated > Date.now() + 600_000) throw new Error("future_publication");
     const newsCheckedAt = data.newsCheckedAt || data.updatedAt;
     if (timestamp(newsCheckedAt) > Date.now() + 600_000) throw new Error("future_news_check");
-    const outingTime = Date.parse(data.outingsCheckedAt);
-    return {updatedAt:data.updatedAt, newsCheckedAt, outingsCheckedAt:
-      Number.isFinite(outingTime) && outingTime <= Date.now() + 300_000 ? outingTime : 0};
+    const dailyTime = Math.min(Date.parse(data.outingsCheckedAt), Date.parse(data.marketCheckedAt));
+    return {updatedAt:data.updatedAt, newsCheckedAt, dailyCheckedAt:
+      Number.isFinite(dailyTime) && dailyTime <= Date.now() + 300_000 ? dailyTime : 0};
   }
 
   async status() {
@@ -549,7 +549,8 @@ export class NewsCoordinator {
     const now = Date.now();
     // Persist every budget before issuing a request which may succeed despite a timeout.
     const values = { ...reservation, request: { requestedAt: now, baselineAt, scope } };
-    if (scope === "outings") values.lastOutingRequest = now;
+    if (scope === "daily") values.lastDailyRequest = now;
+    if (scope === "outings" || scope === "daily") values.lastOutingRequest = now;
     const manualOuting = scope === "outings" && !automatic;
     if (manualOuting) values.outingSearch = {requestedAt:now, baselineAt, requestId:requestId || null, status:"unconfirmed"};
     await this.ctx.storage.put(values);
@@ -557,7 +558,7 @@ export class NewsCoordinator {
     const details = await this.github(WORKFLOW + "/dispatches", {
       method: "POST",
       body: JSON.stringify({ ref: BRANCH, ...(manualOuting ? {return_run_details:true} : {}), inputs:{
-        news_mode: scope === "outings" ? "skip" : automatic ? "auto" : "force",
+        news_mode: scope === "daily" ? "daily" : scope === "outings" ? "skip" : automatic ? "auto" : "force",
         ...(scope === "outings" && !automatic ? {refresh_outings:"true"} : {}),
       } }),
     });
@@ -611,16 +612,16 @@ export class NewsCoordinator {
     return this.dispatch(baselineAt, undefined, "news", true);
   }
 
-  async periodicOutings(recovery) {
-    const now = Date.now(), slot = daytimeSlot(now, OUTINGS_HOURS);
+  async periodicDaily(recovery) {
+    const now = Date.now(), slot = daytimeSlot(now, DAILY_HOURS);
     if (slot === null || (recovery && now - slot < 30 * 60000)) return {status:"outside_schedule"};
-    const {updatedAt, outingsCheckedAt} = await this.published();
-    if (outingsCheckedAt >= slot) return {status:"fresh"};
-    const last = await this.ctx.storage.get("lastOutingRequest") || 0;
+    const {updatedAt, dailyCheckedAt} = await this.published();
+    if (dailyCheckedAt >= slot) return {status:"fresh"};
+    const last = await this.ctx.storage.get("lastDailyRequest") || 0;
     if ((!recovery && last >= slot) || now - last < MANUAL_INTERVAL) return {status:"cooldown"};
-    if (recovery && await this.ctx.storage.get("outingRecoverySlot") === slot) return {status:"retry_limit"};
+    if (recovery && await this.ctx.storage.get("dailyRecoverySlot") === slot) return {status:"retry_limit"};
     if ((await this.runs()).some(run => run.status !== "completed")) return {status:"run_active"};
-    return this.dispatch(updatedAt, recovery ? {outingRecoverySlot:slot} : undefined, "outings", true);
+    return this.dispatch(updatedAt, recovery ? {dailyRecoverySlot:slot} : undefined, "daily", true);
   }
 
   async check() {

@@ -2,10 +2,14 @@ import copy
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
+
+import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 from ai_editor import article_hash
 from news_details import input_hash
+import section_publication as publication
 from section_publication import merge
 
 
@@ -21,6 +25,19 @@ class SectionPublicationTests(unittest.TestCase):
                      'editorial': {'trip': {'status': 'ok'}}}
         self.raw = {'scope': 'news', 'observedAt': self.second, 'newsCheckedAt': self.second,
                     'articles': [dict(self.article)], 'sources': [{'id':'second-feed'}]}
+
+    def test_daily_stages_both_sections_once_and_keeps_partial_success(self):
+        for outing in ({'scope':'outings'}, ValueError('feed unavailable')):
+            with self.subTest(outing=outing), tempfile.TemporaryDirectory() as folder, \
+                 patch.object(publication, 'STAGE', Path(folder)), \
+                 patch.object(publication, 'previous', return_value=self.base) as previous, \
+                 patch.object(publication, 'collect_patch', side_effect=[outing, {'scope':'market'}]) as collect:
+                self.assertTrue(publication.prepare('daily', 'auto', False))
+                previous.assert_called_once_with('news')
+                self.assertEqual([c.args[0] for c in collect.call_args_list], ['outings','market'])
+                staged = publication.read(Path(folder) / 'changes.json')
+                self.assertEqual([part['scope'] for part in staged['parts']],
+                                 ['market'] if isinstance(outing, Exception) else ['outings','market'])
 
     def test_independent_updates_survive_either_completion_order(self):
         market = {'scope':'market', 'observedAt':self.second, 'exchangeRates':{'points':[1]}}

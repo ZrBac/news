@@ -5,14 +5,12 @@ on:
     workflows: ["Update and publish news"]
     branches: [main]
     types: [completed]
-  schedule:
-    - cron: '5 1,8,13 * * *'
   workflow_dispatch:
     inputs:
       scope:
         description: Section to collect
         type: choice
-        options: [market, outings]
+        options: [market, outings, daily]
         required: true
 
 permissions:

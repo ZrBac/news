@@ -99,11 +99,9 @@ def refresh_due(previous, now):
     except (KeyError, TypeError, ValueError):
         return True
     local = now.astimezone(BEIJING)
-    slot = local.replace(hour=16, minute=0, second=0, microsecond=0)
+    slot = local.replace(hour=9, minute=0, second=0, microsecond=0)
     if local.hour < 9:
         slot -= dt.timedelta(days=1)
-    elif local.hour < 16:
-        slot = slot.replace(hour=9)
     if last < slot:
         return True
     # Retry a completely failed check at most hourly, without erasing its data.

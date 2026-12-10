@@ -11,8 +11,8 @@
     "WATCHDOG_ENABLED": "true",
     "SCHEDULE_ENABLED": "true",
   },
-  // UTC schedules for Beijing news slots, 09:12 and 16:00 outings, and daytime recovery.
-  "triggers": { "crons": ["0 1,3,5,7,9,11,13 * * *", "12 1 * * *", "0 8 * * *", "37 1-13 * * *"] },
+  // UTC schedules for Beijing news slots, 09:12 combined daily refresh, and daytime recovery.
+  "triggers": { "crons": ["0 1,4,7,10,13 * * *", "12 1 * * *", "37 1-13 * * *"] },
   "durable_objects": {
     "bindings": [
       { "name": "COORDINATOR", "class_name": "NewsCoordinator" },

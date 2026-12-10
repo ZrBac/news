@@ -122,11 +122,11 @@ class SourceQualityTests(unittest.TestCase):
         now = collector.parse_date('2026-11-08T13:05:00Z')
         state, _, _ = self.update(None, [], now)
         for day in (9, 10):
-            for hour in (1, 3, 5, 7, 9, 11, 13):
+            for hour in (1, 4, 7, 10, 13):
                 checked = collector.parse_date(f'2026-11-{day:02}T{hour:02}:05:00Z')
                 state, public, _ = self.update(state, [], checked)
         self.assertEqual(public['a']['noNewDays'], 2)
-        # Skip the next morning's 09:00 and 11:00 checks.
+        # Skip the next morning's 09:00 and 12:00 checks.
         checked = collector.parse_date('2026-11-11T05:05:00Z')
         state, public, _ = self.update(state, [], checked)
         self.assertEqual(public['a']['noNewDays'], 0)

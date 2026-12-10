@@ -14,7 +14,7 @@ import news_schedule as schedule
 
 
 class NewsScheduleTests(unittest.TestCase):
-    def test_complete_day_collects_only_seven_slots_despite_other_publications(self):
+    def test_complete_day_collects_only_five_slots_despite_other_publications(self):
         midnight = datetime(2026, 11, 9, tzinfo=schedule.BEIJING)
         previous = {'updatedAt': (midnight - timedelta(hours=3)).isoformat()}
         hours = []
@@ -24,7 +24,7 @@ class NewsScheduleTests(unittest.TestCase):
                 hours.append((now.hour, now.minute))
                 previous['newsCheckedAt'] = now.isoformat()
             previous = schedule.reuse(previous, now)
-        self.assertEqual(hours, [(hour, 0) for hour in (9, 11, 13, 15, 17, 19, 21)])
+        self.assertEqual(hours, [(hour, 0) for hour in (9, 12, 15, 18, 21)])
 
     def test_manual_news_can_override_hours_but_outing_refresh_always_skips_news(self):
         for hour in range(24):

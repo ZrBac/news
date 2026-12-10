@@ -21,12 +21,12 @@ class CandidateTests(unittest.TestCase):
             result = collector.public_snapshot(seed)
             self.assertEqual(result['items'][0]['address'], expected)
 
-    def test_pages_schedule_checks_at_nine_and_sixteen_beijing(self):
+    def test_pages_schedule_checks_once_each_beijing_morning(self):
         previous = {'scheduleRevision': collector.REVISION, 'updatedAt': '2026-11-02T01:01:00Z', 'sources': [{'ok': True}]}
         def due(stamp):
             return collector.refresh_due(previous, dt.datetime.fromisoformat(stamp.replace('Z', '+00:00')))
         self.assertFalse(due('2026-11-02T07:59:00Z'))
-        self.assertTrue(due('2026-11-02T08:00:00Z'))
+        self.assertFalse(due('2026-11-02T08:00:00Z'))
         previous['updatedAt'] = '2026-11-02T08:01:00Z'
         self.assertFalse(due('2026-11-03T00:59:00Z'))
         self.assertTrue(due('2026-11-03T01:00:00Z'))

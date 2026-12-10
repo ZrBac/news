@@ -193,11 +193,9 @@ def search_due(now, previous, revision):
     if not last or previous.get('revision') != revision:
         return True
     local = now.astimezone(news.BEIJING)
-    due = local.replace(hour=16, minute=0, second=0, microsecond=0)
+    due = local.replace(hour=9, minute=0, second=0, microsecond=0)
     if local.hour < 9:
         due -= timedelta(days=1)
-    elif local.hour < 16:
-        due = due.replace(hour=9)
     return last < due
 
 

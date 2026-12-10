@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       news_mode:
-        description: News refresh (auto follows Beijing 09-21 every two hours)
+        description: News refresh (auto follows Beijing 09-21 every three hours)
         type: choice
-        options: [auto, force, skip]
+        options: [auto, force, skip, daily]
         default: auto
       refresh_outings:
         description: Recheck weekend activities and places now
@@ -42,16 +42,17 @@ jobs:
       scope: site
     secrets: inherit
   news:
-    if: github.event_name == 'workflow_dispatch' && inputs.news_mode != 'skip' && !inputs.refresh_outings
+    if: github.event_name == 'workflow_dispatch' && inputs.news_mode != 'skip' && inputs.news_mode != 'daily' && !inputs.refresh_outings
     uses: ./.github/workflows/publish-section.yml
     with:
       scope: news
       mode: ${{ inputs.news_mode }}
     secrets: inherit
   outings:
-    if: github.event_name == 'workflow_dispatch' && (inputs.news_mode == 'skip' || inputs.refresh_outings)
+    name: ${{ inputs.news_mode == 'daily' && 'Daily sections' || 'outings' }}
+    if: github.event_name == 'workflow_dispatch' && (inputs.news_mode == 'skip' || inputs.news_mode == 'daily' || inputs.refresh_outings)
     uses: ./.github/workflows/publish-section.yml
     with:
-      scope: outings
+      scope: ${{ inputs.news_mode == 'daily' && 'daily' || 'outings' }}
       force_outings: ${{ inputs.refresh_outings }}
     secrets: inherit

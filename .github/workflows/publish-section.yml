@@ -20,7 +20,7 @@ jobs:
     permissions:
       contents: read
     concurrency:
-      group: section-read-${{ (inputs.scope == 'news-edit' || inputs.scope == 'outings') && 'editor' || inputs.scope }}
+      group: section-read-${{ (inputs.scope == 'news-edit' || inputs.scope == 'outings' || inputs.scope == 'daily') && 'editor' || inputs.scope }}
       queue: max
     outputs:
       ready: ${{ steps.collect.outputs.ready }}
@@ -37,7 +37,7 @@ jobs:
           key: published-v2-read-${{ github.run_id }}-${{ inputs.scope }}-${{ github.run_attempt }}
           restore-keys: published-v2-
       - uses: actions/cache/restore@v4
-        if: inputs.scope == 'news-edit' || inputs.scope == 'outings'
+        if: inputs.scope == 'news-edit' || inputs.scope == 'outings' || inputs.scope == 'daily'
         with:
           path: .cache/news-ai
           key: news-ai-v1-${{ github.run_id }}-${{ inputs.scope }}-${{ github.run_attempt }}
@@ -47,12 +47,12 @@ jobs:
         env:
           SCOPE: ${{ inputs.scope }}
           MODE: ${{ inputs.mode }}
-          OUTING_PROFILE_READER: ${{ inputs.scope == 'outings' && secrets.OUTING_PROFILE_READER || '' }}
+          OUTING_PROFILE_READER: ${{ (inputs.scope == 'outings' || inputs.scope == 'daily') && secrets.OUTING_PROFILE_READER || '' }}
           FORCE_OUTINGS: ${{ inputs.force_outings && '--force-outings' || '' }}
-          OPENAI_API_KEY: ${{ (inputs.scope == 'news-edit' || inputs.scope == 'outings') && secrets.OPENAI_API_KEY || '' }}
+          OPENAI_API_KEY: ${{ (inputs.scope == 'news-edit' || inputs.scope == 'outings' || inputs.scope == 'daily') && secrets.OPENAI_API_KEY || '' }}
         run: python scripts/section_publication.py collect "$SCOPE" --mode "$MODE" $FORCE_OUTINGS
       - name: Retain editorial cache and usage
-        if: always() && (inputs.scope == 'news-edit' || inputs.scope == 'outings') && steps.collect.outcome != 'skipped'
+        if: always() && (inputs.scope == 'news-edit' || inputs.scope == 'outings' || inputs.scope == 'daily') && steps.collect.outcome != 'skipped'
         uses: actions/cache/save@v4
         with:
           path: .cache/news-ai

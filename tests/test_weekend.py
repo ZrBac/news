@@ -61,7 +61,7 @@ class WeekendTests(unittest.TestCase):
         self.assertEqual(calendar['month'], '2026-12')
         self.assertNotIn('start', calendar)
 
-    def test_daily_search_is_once_per_0900_and_1600_beijing_slot(self):
+    def test_daily_search_is_once_per_0900_beijing_slot(self):
         # Friday 16:00 through Saturday morning, afternoon and Sunday morning.
         previous = {'searchedAt': '2026-10-23T08:00:00Z', 'revision': 'v1'}
         for stamp, due in [('2026-10-24T00:59:59Z', False),
@@ -71,7 +71,7 @@ class WeekendTests(unittest.TestCase):
         morning = {**previous, 'searchedAt': '2026-10-24T01:03:00Z'}
         for stamp, due in [('2026-10-24T01:17:00Z', False),
                            ('2026-10-24T07:59:59Z', False),
-                           ('2026-10-24T08:00:00Z', True)]:
+                           ('2026-10-24T08:00:00Z', False)]:
             with self.subTest(stamp=stamp):
                 self.assertEqual(weekend.search_due(weekend.news.parse_date(stamp), morning, 'v1'), due)
         evening = {**previous, 'searchedAt': '2026-10-24T08:12:00Z'}

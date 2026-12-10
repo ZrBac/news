@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 BEIJING = timezone(timedelta(hours=8))
-HOURS = (9, 11, 13, 15, 17, 19, 21)
+HOURS = (9, 12, 15, 18, 21)
 
 
 def parse(value):

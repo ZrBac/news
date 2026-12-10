@@ -267,7 +267,7 @@
     $("#candidate-more").hidden = ordered.length <= limit;
     $("#candidate-more").textContent = `再看 ${Math.min(12, ordered.length - limit)} 个小区或楼盘`;
     $("#candidate-coverage").textContent =
-      feed.coverage + " 每天 9:00、16:00 检查，时间为北京时间。";
+      feed.coverage + " 每天 09:12 检查，时间为北京时间。";
     $("#candidate-sources").innerHTML = feed.sources
       .map(
         (s) =>

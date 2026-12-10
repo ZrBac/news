@@ -19,7 +19,7 @@ NEWS = ('articles', 'modelReleases', 'housingArticles', 'trends', 'trendState',
         'sourceQuality', 'sourceQualityState', 'retentionDays', 'newsCheckedAt')
 OUTINGS = ('weekendArticles', 'weekendGuide', 'placeUpdates')
 TRIP = ('placeCatalog', 'trip', 'research', 'tonight', 'tonightHome')
-SCOPES = ('site', 'news', 'news-edit', 'outings', 'market')
+SCOPES = ('site', 'news', 'news-edit', 'outings', 'market', 'daily')
 
 
 def stamp(value):
@@ -68,25 +68,23 @@ def reports(data):
     return [a for key in ('articles', 'modelReleases', 'housingArticles') for a in data.get(key, [])]
 
 
-def prepare(scope, mode, force):
+def collect_patch(scope, mode, force, base):
     from news_schedule import should_collect
     now = datetime.now(timezone.utc)
     patch = {'scope': scope, 'observedAt': news.iso(now)}
     if scope == 'site':
-        write(STAGE / 'changes.json', patch)
-        return True
-    base = previous('news')
+        return patch
     prior = Path('.cache/previous.json')
     write(prior, base)
     output = DATA / 'news.json'
     write(output, base)
     if scope == 'news':
         if not should_collect(base, now, mode):
-            return False
+            return None
         command('collect_news', '--previous-file', prior)
         result = read(output)
         patch.update(fields(result, NEWS), sources=result['sources'])
-        # Keep tonight's hourly forecast usable after the 16:00 outing search.
+        # Keep tonight's hourly forecast usable between daily outing searches.
         from tonight_plans import update_weather
         patch['eveningWeather'] = update_weather(base.get('eveningWeather', {}), now)
     elif scope == 'news-edit':
@@ -127,6 +125,25 @@ def prepare(scope, mode, force):
                 print('::warning::Retaining last publication for ' + field)
         if not any(k in patch for k in ('housingPrices','exchangeRates','homes')):
             raise ValueError('No market observations available')
+    return patch
+
+
+def prepare(scope, mode, force):
+    base = previous('news') if scope != 'site' else {}
+    if scope == 'daily':
+        parts = []
+        for section in ('outings', 'market'):
+            try:
+                parts.append(collect_patch(section, mode, force, base))
+            except (OSError, subprocess.CalledProcessError, ValueError) as exc:
+                print(f'::warning::Retaining last {section} publication ({type(exc).__name__})')
+        if not parts:
+            raise ValueError('No daily sections available')
+        patch = {'scope': scope, 'parts': parts}
+    else:
+        patch = collect_patch(scope, mode, force, base)
+    if patch is None:
+        return False
     write(STAGE / 'changes.json', patch)
     return True
 
@@ -203,9 +220,10 @@ def main():
     patch = read(STAGE / 'changes.json')
     if patch['scope'] != args.scope:
         raise ValueError('Incorrect publication scope')
-    base = merge(base, patch)
-    if 'homes' in patch and newer(patch['homes']['updatedAt'], homes['updatedAt']):
-        homes = public_snapshot(patch['homes'])
+    for part in patch['parts'] if args.scope == 'daily' else [patch]:
+        base = merge(base, part)
+        if 'homes' in part and newer(part['homes']['updatedAt'], homes['updatedAt']):
+            homes = public_snapshot(part['homes'])
     now = datetime.now(timezone.utc)
     base['updatedAt'] = news.iso(now)
     validate(base, now)

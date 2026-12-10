@@ -575,10 +575,12 @@ def main():
     updated_at = data['updatedAt']
     if datetime.fromisoformat(updated_at.replace('Z', '+00:00')).tzinfo is None:
         raise SystemExit('News timestamp must include a timezone')
+    market_time = data.get('sectionCheckedAt', {}).get('market')
     outing_time = outings_checked_at((data.get('editorial') or {}).get('trip'))
     (output / 'data/status.json').write_text(json.dumps({
         'updatedAt': updated_at, 'newsCheckedAt': data.get('newsCheckedAt', updated_at),
         **({'outingsCheckedAt': outing_time} if outing_time else {}),
+        **({'marketCheckedAt': market_time} if market_time else {}),
         'sections': sections,
         **({'siteRevision': os.environ['SITE_COMMIT']} if os.environ.get('SITE_COMMIT') else {})}) + '\n')
     items = ''.join(f'<item><title>{escape(a["title"])}</title><link>{escape(a["url"])}</link><guid>{escape(a["url"])}</guid><pubDate>{format_datetime(datetime.fromisoformat(a["publishedAt"].replace("Z", "+00:00")))}</pubDate><description>{escape(a["excerpt"])}</description></item>' for a in data['articles'][:50])

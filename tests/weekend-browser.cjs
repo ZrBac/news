@@ -300,7 +300,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     await page.locator(".outing-update-info > summary").click();
     assert.match(
       await page.locator("#weekend-tools").innerText(),
-      /每天9点、16点.*检查活动和地点来源.*最近专题检索/s,
+      /每天 09:12.*检查活动和地点来源.*最近专题检索/s,
     );
     assert.match(
       await page.locator('[data-article-id="weekend-market"]').innerText(),

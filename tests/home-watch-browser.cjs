@@ -19,12 +19,19 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
       row("lu","金地自在城鹭影轩",121.1,335),
       row("zi","紫璋台公寓",125.58,320,"4室2厅2卫"),
       row("dong","紫郡东苑",139.9,350),
+      row("dong2","协安紫郡东苑",139.15,330),
+      row("dong-other","紫郡东苑",120,310),
+      {...row("bao","宝嘉誉府",120.34,325,"4室2厅3卫"),title:"中楼层 共19层"},
+      {...row("bao-too-high","宝嘉誉府",120.34,300,"4室2厅3卫"),title:"总高26层"},
+      row("bao-layout","宝嘉誉府",120.34,305,"3室2厅2卫"),
+      row("excluded","合景映月台",119,305),
+      row("big","岚荷芸府",123.98,425,"4室2厅2卫"),
       row("zi-large","建发金辉紫璋台",139.74,380,"4室2厅"),
       row("comparison","中海西溪华府",116.53,458),
       row("old-small","万科融信西雅图",108,300),
       row("west","协安紫郡",139.9,350),
     ]};
-    packet.items.find(c=>c.id==="q").history = [{at:now,changes:{total:{from:340,to:330}}}];
+    packet.items.find(c=>c.id==="dong2").history = [{at:now,changes:{total:{from:340,to:330}}}];
     packet.items.find(c=>c.id==="west").title="紫郡西苑大三房";
     packet.sources.push({id:"new-xihu",name:"其他新房来源",url:"https://hz.newhouse.fang.com/",ok:false});
     await page.route("**/data/home-candidates.json", r=>r.fulfill({json:packet}));
@@ -32,35 +39,55 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     await page.evaluate(()=>window.homeCandidatesReady);
     assert.equal(await page.inputValue("#candidate-community"),"priority");
     assert.equal(await page.inputValue("#candidate-budget"),"400");
-    assert.match(await page.locator("#candidate-summary").innerText(),/4 个小区/);
+    assert.match(await page.locator("#candidate-summary").innerText(),/23 个关注小区.*3 个有结果.*4 条挂牌/);
     assert.doesNotMatch(await page.locator("#candidate-message").innerText(),/有页面未更新/);
-    assert.deepEqual(await page.locator(".candidate-card").evaluateAll(cards=>cards.map(c=>c.dataset.candidate)),["q","q-second","q-other","lu","zi","zi-large","dong"]);
-    assert.equal(await page.locator(".candidate-group").count(),4);
+    assert.deepEqual(await page.locator(".candidate-card").evaluateAll(cards=>cards.map(c=>c.dataset.candidate)),["dong2","dong","bao","lu"]);
+    const groups = page.locator(".candidate-group"), first = groups.first();
+    assert.equal(await groups.count(),12);
     assert.equal(await page.locator(".candidate-card:visible").count(),0);
-    assert.match(await page.locator(".candidate-group > summary").first().innerText(),/3 套 · 挂牌 310–330 万/);
-    assert.match(await page.locator("#candidate-changes button").first().innerText(),/求学里.*挂牌降 10 万/);
-    await page.locator("#candidate-changes [data-change-id=q]").click();
-    assert(await page.locator("[data-candidate=q] .candidate-details").evaluate(el=>el.open));
-    assert.equal(await page.locator(".candidate-card:visible").count(),3);
-    assert.match(await page.locator('[data-candidate="q"] .home-price').innerText(), /330/);
-    assert.match(await page.locator('[data-candidate="q"]').innerText(), /卫生间数量未披露/);
-    assert.match(await page.locator('[data-candidate="q-other"] .candidate-focus').innerText(), /其他大户型/);
-    assert.doesNotMatch(await page.locator("#candidate-list").innerText(), /293|历史成交线索|已核实成交价/);
+    assert.match(await first.locator(":scope > summary").innerText(),/2 套 · 挂牌 330–350 万/);
+    assert.match(await page.locator("#candidate-changes button").first().innerText(),/紫郡东苑.*挂牌降 10 万/);
+    await page.locator("#candidate-changes [data-change-id=dong2]").click();
+    assert(await page.locator("[data-candidate=dong2] .candidate-details").evaluate(el=>el.open));
+    assert.equal(await page.locator(".candidate-card:visible").count(),2);
+    assert.match(await page.locator('[data-candidate="dong2"] .home-price').innerText(), /330/);
+    assert.match(await page.locator('[data-candidate="dong2"]').innerText(), /总高待核.*卫生间数量未披露/);
+    await first.locator(".watch-params summary").click();
+    assert.match(await first.locator(".watch-params").innerText(),/2016年首次集中交付/);
+    await first.locator(".watch-samples summary").click();
+    assert.match(await first.locator(".watch-samples").innerText(),/139.15㎡ · 373 万/);
+    assert.doesNotMatch(await first.locator(".watch-samples").innerText(),/392 万/);
+    await page.locator("#candidate-more").click();
+    assert.equal(await groups.count(),23);
+    await page.locator("#candidate-listed").check();
+    assert.equal(await groups.count(),3);
+    await page.locator("#candidate-listed").uncheck();
     await page.locator(".home-watch-reference > summary").click();
-    assert.match(await page.locator("#candidate-watch-reference").innerText(), /300–350 万/);
-    assert.match(await page.locator("#candidate-watch-reference").innerText(), /手动整理/);
-    assert.equal(await page.locator(".watch-community").count(),7);
+    assert.match(await page.locator("#candidate-watch-reference").innerText(), /金地自在城求学里/);
+    assert.match(await page.locator("#candidate-watch-reference").innerText(), /建发金辉紫璋台/);
+    assert.equal(await page.locator("#candidate-watch-reference .watch-community").count(),16);
+    await page.selectOption("#candidate-community","xixixiaohai");
+    await first.locator(".watch-samples summary").click();
+    assert.match(await first.locator(".watch-samples").innerText(), /金额未披露/);
+    assert.doesNotMatch(await first.locator(".watch-samples").innerText(), /· 0 万/);
+    await page.selectOption("#candidate-community","lanheyunfu");
+    assert.match(await page.locator(".candidate-group > summary").innerText(), /暂无上限内挂牌/);
+    await page.fill("#candidate-budget", "450");
+    assert.equal(await page.locator(".candidate-card").count(),1);
+    await page.fill("#candidate-budget", "400");
     await page.selectOption("#candidate-community","comparison");
     assert.equal(await page.inputValue("#candidate-scope"),"all");
     assert.equal(await page.locator(".candidate-card").count(),1);
-    await page.locator(".candidate-group > summary").click();
+    assert.equal(await page.inputValue("#candidate-budget"),"");
+    await groups.filter({has:page.locator(".candidate-card")}).locator(":scope > summary").click();
     assert.match(await page.locator(".candidate-card").innerText(), /458/);
     await page.selectOption("#candidate-community","luyingxuan");
     assert.equal(await page.locator(".candidate-card").count(),1);
     assert.match(await page.locator(".candidate-card h3").innerText(), /鹭影轩/);
     await page.selectOption("#candidate-community","all");
     assert.match(await page.locator("#candidate-message").innerText(),/1 个来源有页面未更新/);
-    assert.equal(await page.locator('[data-candidate="old-small"]').count(),0);
+    assert.equal(await page.locator('[data-candidate="old-small"],[data-candidate="excluded"]').count(),0);
+    assert.equal(await page.locator('[data-candidate="dong-other"]').count(),1);
     await page.selectOption("#candidate-community","priority");
     for(const width of [320,390,768,1440]) {
       await page.setViewportSize({width,height:844});
@@ -75,9 +102,10 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     await context.setOffline(true);
     await page.reload({waitUntil:"domcontentloaded"});
     await page.evaluate(()=>window.homeCandidatesReady);
-    assert.equal(await page.locator(".candidate-card").count(),7);
-    await page.locator(".home-watch-reference > summary").click();
-    assert.match(await page.locator("#candidate-watch-reference").innerText(),/历史成交线索 · 金额待核实/);
+    assert.equal(await page.locator(".candidate-card").count(),4);
+    await first.locator(":scope > summary").click();
+    await first.locator(".watch-samples summary").click();
+    assert.match(await first.locator(".watch-samples").innerText(),/139.15㎡ · 373 万/);
     assert.deepEqual(errors,[]);
     console.log("PASS: focused communities, target-area ordering, separate reference prices, comparison listings above budget, old small-flat exclusion, mobile and offline.");
   } finally { await browser.close(); }

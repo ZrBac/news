@@ -1,98 +1,1093 @@
 {
-  "updatedAt": "2026-11-16",
+  "updatedAt": "2026-12-20",
   "defaultBudget": 400,
-  "referenceNotice": "找房参考区间来自本次关注清单，手动整理，不是实时估值、已核实成交价或房东底价。历史成交线索的金额尚未复核，也未确认车位、装修与特殊交易条件。自动更新的是下方平台挂牌及其变化。",
+  "referenceNotice": "小区参数和历史成交线索为手动整理，未核验合同。带 * 的数据存在分期或来源差异。车位、装修及附加条件需另核。",
   "communities": [
     {
-      "id": "qiuxueli",
-      "name": "金地自在城·求学里",
-      "keyword": "金地自在城求学里",
-      "aliases": ["金地自在城求学里", "求学里"],
+      "id": "zijundongyuan",
+      "keyword": "紫郡东苑",
+      "aliases": ["紫郡东苑"],
+      "note": "区分东苑、西苑。夜间听车流，毛坯与精装分开比较。",
+      "targets": [
+        {"areas": [138, 141], "rooms": [3, 4]}
+      ],
+      "floors": [17, 18, 19],
+      "excludeAliases": ["紫郡西苑"],
+      "name": "紫郡东苑",
       "district": "西湖",
-      "region": "三墩",
       "tier": "primary",
-      "note": "先看采光、楼栋位置和房况；重点核实电梯、车库、渗漏、管道及可保留的装修。",
-      "targets": [{"label": "约125–130㎡ · 三房两卫", "areas": [124, 131], "rooms": [3], "referenceTotal": [300, 350], "order": 1}],
-      "historyUrl": "https://hz.5i5j.com/sold/100000000042496/",
-      "samples": [{"date": "2026-08-31", "area": 124.84, "total": 293}, {"date": "2026-03-27", "area": 130.09, "total": 366}]
+      "order": 1,
+      "label": "139㎡三或四房",
+      "height": "17–19层",
+      "built": "2016年首次集中交付",
+      "density": "2.3或2.5*",
+      "green": "约30%*，平台冲突",
+      "parking": "约1.00*",
+      "links": ["https://hz.5i5j.com/sold/912898395.html", "https://m.fang.com/xiaoqu/strategy/hz/2010859306.html"],
+      "samples": [
+        {"date": "2026-09-19", "area": 139.15, "total": 373, "layout": "三房两卫", "detail": "中／19层，精装", "links": ["https://hz.5i5j.com/solds/zhonganqiao/a6r3n4/", "https://hz.5i5j.com/sold/912898395.html"]},
+        {"date": "2026-06-25", "area": 139.9, "total": 340, "layout": "四房两卫", "detail": "高／17层，毛坯", "links": ["https://hz.5i5j.com/solds/xihuqu/a6r4n2/", "https://hz.5i5j.com/sold/913382428.html"]}
+      ],
+      "parent": "协安紫郡",
+      "region": "三墩"
+    },
+    {
+      "id": "baojiayufu",
+      "keyword": "宝嘉誉府",
+      "aliases": ["宝嘉誉府"],
+      "note": "只看总高 19 层的楼栋。实量最小房和过道，留意三卫布局对卧室的影响。",
+      "targets": [
+        {"areas": [119, 121], "rooms": [4]}
+      ],
+      "floors": [19],
+      "name": "宝嘉誉府",
+      "district": "西湖",
+      "tier": "primary",
+      "order": 2,
+      "label": "120㎡四房",
+      "height": "120.34㎡有19层",
+      "built": "2018年前后交付（2017竣工口径）",
+      "density": "2.6",
+      "green": "30%",
+      "parking": "待核*（车位口径冲突）",
+      "links": ["https://m.fang.com/esf/hz/3_512886455.html", "https://hz.5i5j.com/sold/913132768.html"],
+      "samples": [
+        {"date": "2026-04-12", "area": 120.34, "total": 325, "layout": "四房三卫", "detail": "中／19层，普装", "links": ["https://hz.5i5j.com/solds/xihuqu/a5r4n2/", "https://hz.5i5j.com/sold/913132768.html"]}
+      ],
+      "region": "三墩"
     },
     {
       "id": "luyingxuan",
-      "name": "金地自在城·鹭影轩",
       "keyword": "金地自在城鹭影轩",
-      "aliases": ["金地自在城鹭影轩", "鹭影轩"],
-      "district": "西湖",
-      "region": "三墩",
-      "tier": "primary",
-      "note": "与求学里一起比较空间和预算余量；不同楼层、朝向及装修单独核价。",
-      "targets": [{"label": "约121㎡ · 三房两卫", "areas": [120, 122], "rooms": [3], "referenceTotal": [280, 315], "order": 2}],
-      "historyUrl": "https://hz.5i5j.com/sold/100000000042495/",
-      "samples": [{"date": "2026-08-19", "area": 121.1, "total": 290}, {"date": "2026-09-16", "area": 121.1, "total": 289}]
-    },
-    {
-      "id": "zizhangtai",
-      "name": "建发金辉紫璋台",
-      "keyword": "紫璋台",
-      "aliases": ["紫璋台"],
-      "district": "西湖",
-      "region": "三墩",
-      "tier": "primary",
-      "note": "先比较约125㎡四房的实际卧室尺寸，再看约140㎡；通勤、商业和入学资格另行核实。",
+      "aliases": ["鹭影轩"],
+      "note": "核实 18 层楼栋、立交噪声与夜间停车。26 层的样本另列。",
       "targets": [
-        {"label": "约125–126㎡ · 四房两卫", "areas": [124, 127], "rooms": [4], "referenceTotal": [310, 350], "order": 3},
-        {"label": "约140㎡ · 四房两卫", "areas": [139, 141], "rooms": [4], "referenceTotal": [340, 390], "order": 5}
+        {"areas": [120, 122], "rooms": [3]}
       ],
-      "historyUrl": "https://hz.5i5j.com/sold/100000000059093/",
-      "samples": [{"date": "2026-08-04", "area": 125.25, "total": 332}, {"date": "2026-08-03", "area": 125.58, "total": 325}, {"date": "2026-09-13", "area": 125.58, "total": 323}, {"date": "2026-06-30", "area": 139.74, "total": 354}]
-    },
-    {
-      "id": "zijundongyuan",
-      "name": "紫郡东苑",
-      "keyword": "紫郡东苑",
-      "aliases": ["紫郡东苑"],
-      "excludeAliases": ["紫郡西苑"],
+      "floors": [18],
+      "excludeAliases": ["求学里", "林溪里", "玛瑙湾"],
+      "name": "金地自在城·鹭影轩",
       "district": "西湖",
-      "region": "三墩",
       "tier": "primary",
-      "note": "希望空间更宽裕时加入；三房与四房分别比较，不混入紫郡西苑。参考区间样本较少。",
-      "targets": [{"label": "约139–140㎡ · 三房或四房两卫", "areas": [138.5, 141], "rooms": [3, 4], "referenceTotal": [340, 400], "order": 4}],
-      "historyUrl": "https://hz.5i5j.com/sold/100000000002357/",
-      "samples": [{"date": "2026-06-25", "area": 139.9, "total": 340}, {"date": "2026-07-08", "area": 139.15, "total": 392}]
+      "order": 3,
+      "label": "121㎡三房",
+      "height": "121㎡有18层，排除26层样本",
+      "built": "2012–2013年平台建成年份",
+      "density": "2.09/2.5*",
+      "green": "30%/35%*",
+      "parking": "0.61/1.1*，待核",
+      "links": ["https://hz.5i5j.com/solds/xihuqu/a5o1r3n3/", "https://hz.58.com/xinfang/xq100464588-zhoubian.html"],
+      "samples": [
+        {"date": "2026-09-16", "area": 121.1, "total": 289, "layout": "三房两卫", "detail": "低／18层，精装", "links": ["https://hz.5i5j.com/solds/a5p6n5/", "https://hz.5i5j.com/sold/913790957.html"]},
+        {"date": "2026-08-19", "area": 121.1, "total": 290, "layout": "三房两卫", "detail": "核具体栋", "links": ["https://hz.5i5j.com/solds/xihuqu/a5n2/"]},
+        {"date": "2026-10-16", "area": 148.06, "total": 356, "layout": "四房两卫", "detail": "低／26层，不采用", "links": ["https://hz.5i5j.com/solds/xihuqu/a6p7r4/", "https://hz.5i5j.com/sold/913839520.html"], "other": "暂缓 · 26 层"}
+      ],
+      "parent": "金地自在城",
+      "region": "三墩"
     },
     {
-      "id": "xixihuafu",
-      "name": "中海西溪华府",
-      "keyword": "西溪华府",
-      "aliases": ["西溪华府"],
+      "id": "xihaitang",
+      "keyword": "熙海棠",
+      "aliases": ["熙海棠"],
+      "note": "核对商业和住宅的出入口，实走买菜路线。139㎡单独比较。",
+      "targets": [
+        {"areas": [117, 119], "rooms": [4]}
+      ],
+      "floors": [13, 14, 15, 16, 17],
+      "name": "绿城熙海棠",
       "district": "西湖",
-      "region": "西溪",
-      "tier": "comparison",
-      "note": "保留大三房比较；不使用86–89㎡成交推算大户型总价。",
-      "targets": [{"label": "约116㎡起 · 大三房两卫", "areas": [115, 160], "rooms": [3, 4], "order": 10}],
-      "samples": [{"date": "2026-06-14", "area": 116.53, "total": 495}]
-    },
-    {
-      "id": "xilu",
-      "name": "万科西庐",
-      "keyword": "万科西庐",
-      "aliases": ["万科西庐"],
-      "district": "西湖",
-      "region": "蒋村",
-      "tier": "comparison",
-      "note": "仅作补充比较；缺少近期同类大户型成交，暂不给成交估值。",
-      "targets": [{"label": "110㎡以上 · 三房及以上", "areas": [110, 160], "rooms": [3, 4, 5], "order": 11}],
+      "tier": "primary",
+      "order": 4,
+      "label": "约118㎡四房",
+      "height": "13–17层",
+      "built": "报道2025年底交付，平台计划2026年8月",
+      "density": "2.6",
+      "green": "35%",
+      "parking": "约1.01*",
+      "links": ["https://hznews.hangzhou.com.cn/jingji/content/2026-11/05/content_9367372.htm", "https://www.kan3721.com/newhouse/show-2518.html", "https://m.fang.com/xf/housereport/hz/2010200738.html"],
       "samples": []
     },
     {
-      "id": "hebinzhicheng",
-      "name": "河滨之城",
-      "keyword": "河滨之城",
-      "aliases": ["河滨之城"],
+      "id": "yungutianjing",
+      "keyword": "银城云谷天境",
+      "aliases": ["云谷天境", "天境福邸"],
+      "note": "只看 11 层楼栋，确认产权、自持楼栋和道路噪声。",
+      "targets": [
+        {"areas": [128, 130], "rooms": [4]}
+      ],
+      "floors": [11],
+      "name": "银城云谷天境",
       "district": "西湖",
-      "region": "蒋村",
+      "tier": "primary",
+      "order": 5,
+      "label": "129㎡四房",
+      "height": "只看11层",
+      "built": "2021年建筑年代，实际交付待核",
+      "density": "3.0*",
+      "green": "30%",
+      "parking": "约1.22*（624/513）",
+      "links": ["https://xinpan.zjol.com.cn/loupan/ziliao-3163.html", "https://hz.5i5j.com/sold/913722766.html"],
+      "samples": [
+        {"date": "2026-04-09", "area": 129.11, "total": 388, "layout": "四房两卫", "detail": "中／11层，精装", "links": ["https://hz.5i5j.com/solds/xihuqu/a5r4n2/", "https://hz.5i5j.com/sold/913722766.html"]}
+      ]
+    },
+    {
+      "id": "feicuicheng4",
+      "keyword": "翡翠城梧桐郡",
+      "aliases": ["翡翠城四期", "翡翠城梧桐郡", "翡翠城4期"],
+      "note": "先核四期组团与栋号，约 140㎡的记录另作对照。",
+      "targets": [
+        {"areas": [132, 135], "rooms": [4]}
+      ],
+      "floors": [12, 17],
+      "excludeAliases": ["翡翠城三期", "翡翠城五期"],
+      "name": "翡翠城四期·梧桐郡",
+      "district": "余杭",
+      "tier": "primary",
+      "order": 6,
+      "label": "133–134㎡四房",
+      "height": "12或17层，另有其他楼型",
+      "built": "2021年参考。具体组团另核",
+      "density": "1.45–1.6*",
+      "green": "30%*",
+      "parking": "待核。1.13/1.3旧口径*",
+      "links": ["https://hz.5i5j.com/solds/yuhangqu/a6p7r4/", "https://mfang.58.com/hz/xinfang/xq102454050/xiangqing/"],
+      "samples": [
+        {"date": "2026-06-05", "area": 133.97, "total": 382, "layout": "四房两卫", "detail": "低／17层，组团待核", "links": ["https://hz.5i5j.com/solds/yuhangqu/p7r4n2/", "https://hz.5i5j.com/sold/91024931.html"]},
+        {"date": "2026-04-12", "area": 133.59, "total": 386, "layout": "四房两卫", "detail": "组团/栋号待核", "links": ["https://hz.5i5j.com/solds/yuhangqu/a6p7r4/"], "prior": true},
+        {"date": "2026-09-26", "area": 140.03, "total": 400, "layout": "四房两卫", "detail": "组团待核", "links": ["https://hz.5i5j.com/solds/yuhangqu/a6p7r4/"], "other": "其他面积"},
+        {"date": "2026-09-19", "area": 137.76, "total": 408, "layout": "四房两卫", "detail": "组团待核", "links": ["https://hz.5i5j.com/solds/yuhangqu/a6p7r4/"], "other": "其他面积"},
+        {"date": "2026-08-22", "area": 137.76, "total": 448, "layout": "四房两卫", "detail": "中／17层", "links": ["https://hz.5i5j.com/solds/yuhangqu/a6p7r4/", "https://hz.5i5j.com/sold/91024931.html"], "other": "其他面积"}
+      ],
+      "parent": "翡翠城"
+    },
+    {
+      "id": "weilaihai",
+      "keyword": "未来海",
+      "aliases": ["未来海", "西溪海花苑溪汀苑"],
+      "note": "核实溪汀苑组团和冬季采光。128㎡与 138㎡分别比较。",
+      "targets": [
+        {"areas": [127, 129], "rooms": [4]},
+        {"areas": [137, 139], "rooms": [4]}
+      ],
+      "floors": [18],
+      "name": "未来海",
+      "district": "余杭",
+      "tier": "primary",
+      "order": 7,
+      "label": "128或138㎡四房",
+      "height": "18层",
+      "built": "2020-05溪汀组团",
+      "density": "2.2",
+      "green": "30%",
+      "parking": "1.08（1836/1702）*",
+      "links": ["https://hz.5i5j.com/solds/a5p6n5/", "https://xinpan.zjol.com.cn/loupan/ziliao-2835.html"],
+      "samples": [
+        {"date": "2026-07-24", "area": 138.12, "total": 282, "layout": "四房两卫", "detail": "低／18层，组团待核", "links": ["https://hz.5i5j.com/solds/xihuquxiaoheshan/a6p6n3/", "https://hz.5i5j.com/sold/913170429.html"]},
+        {"date": "2026-06-16", "area": 128.55, "total": 272, "layout": "四房两卫", "detail": "栋号待核", "links": ["https://hz.5i5j.com/solds/dingqiao/a5p6n5/"]}
+      ]
+    },
+    {
+      "id": "xixiyueju",
+      "keyword": "西溪悦居",
+      "aliases": ["西溪悦居悦区", "西溪悦城"],
+      "note": "先核悦区与溪区，再看文一西路噪声、渗漏和商住分流。",
+      "targets": [
+        {"areas": [137, 139], "rooms": [4]}
+      ],
+      "floors": [11],
+      "excludeAliases": ["溪区"],
+      "name": "富力西溪悦居悦区",
+      "district": "余杭",
+      "tier": "primary",
+      "order": 8,
+      "label": "138㎡四房",
+      "height": "11层",
+      "built": "2015年（历史交付资料，栋号待核）",
+      "density": "2.0或2.5*",
+      "green": "30%*",
+      "parking": "待核。综合体车位不可直除住宅户数",
+      "links": ["https://hz.5i5j.com/solds/yuhangqu/a6p7r4/", "https://xinpan.zjol.com.cn/loupan/ziliao-2204.html"],
+      "samples": [
+        {"date": "2026-06-30", "area": 138.05, "total": 337, "layout": "四房两卫", "detail": "高／11层", "links": ["https://hz.5i5j.com/solds/yuhangqu/a6p7r4/", "https://hz.5i5j.com/sold/913572634.html"], "other": "西溪悦城 · 分区待核"}
+      ],
+      "parent": "西溪悦居"
+    },
+    {
+      "id": "lanheyunfu",
+      "keyword": "岚荷芸府",
+      "aliases": ["岚荷芸府"],
+      "note": "核对临高架情况、车位是否另计及低价原因。",
+      "targets": [
+        {"areas": [123, 126], "rooms": [4]}
+      ],
+      "floors": [15, 16, 17],
+      "name": "岚荷芸府",
+      "district": "西湖",
+      "tier": "primary",
+      "order": 9,
+      "label": "124–125㎡四房",
+      "height": "15–17层",
+      "built": "2025年（楼栋实际日期待核）",
+      "density": "2.2",
+      "green": "35%*",
+      "parking": "1.12（350/312）*",
+      "links": ["https://m.jiwu.com/hz/loupan/1519643.html", "https://hz.5i5j.com/sold/913889508.html"],
+      "samples": [
+        {"date": "2026-05-28", "area": 123.98, "total": 426, "layout": "四房两卫", "detail": "高／17层，精装", "links": ["https://hz.5i5j.com/solds/xihuqu/a5r4n2/", "https://hz.5i5j.com/sold/913889508.html"]},
+        {"date": "2026-03-08", "area": 123.98, "total": 416, "layout": "四房两卫", "detail": "中／17层", "links": ["https://hz.5i5j.com/solds/xihuqu/a5o5r10n5/", "https://hz.5i5j.com/sold/913225829.html"]}
+      ]
+    },
+    {
+      "id": "yunhuzhicheng",
+      "keyword": "云湖之城",
+      "aliases": ["云湖之城"],
+      "note": "先核产证和交付批次，再看车库与商业分区。139㎡另评。",
+      "targets": [
+        {"areas": [119, 121], "rooms": [4]}
+      ],
+      "floors": [11, 12, 13, 14, 15, 16, 17],
+      "name": "建发云湖之城",
+      "district": "余杭",
+      "tier": "primary",
+      "order": 10,
+      "label": "120㎡四房",
+      "height": "11–17或12–17层*",
+      "built": "2026年12月启动交付，平台原列2027年6月",
+      "density": "1.89–1.90",
+      "green": "31%或35%*",
+      "parking": "约1.80*",
+      "links": ["https://zzhz.zjol.com.cn/ycpd/szhgrym/202612/t20261211_32082798.shtml", "https://www.hzgoufangtong.com/building/12767?category=hot", "https://m.fang.com/xf/housereport/hz/2010200868.html"],
+      "samples": []
+    },
+    {
+      "id": "xinxianpark",
+      "keyword": "富力新线公园",
+      "aliases": ["新线公园", "明日之城"],
+      "note": "核对住宅门厅和车库分流。130㎡以上户型另评。",
+      "targets": [
+        {"areas": [113, 117], "rooms": [4]}
+      ],
+      "floors": [11, 18],
+      "name": "富力新线公园",
+      "district": "余杭",
+      "tier": "primary",
+      "order": 11,
+      "label": "114–116㎡四房",
+      "height": "11/18层（目标115/133㎡有18层）",
+      "built": "2018年底",
+      "density": "3.0*",
+      "green": "30%*",
+      "parking": "0.90*（住宅平台380/423）",
+      "links": ["https://hz.5i5j.com/sold/913993100.html", "https://xinpan.zjol.com.cn/loupan/ziliao-2750.html"],
+      "samples": [
+        {"date": "2026-09-19", "area": 114.62, "total": 315, "layout": "四房两卫", "detail": "中／18层，精装", "links": ["https://hz.5i5j.com/solds/yuhangqu/r4n3/", "https://hz.5i5j.com/sold/913993100.html"]}
+      ]
+    },
+    {
+      "id": "weilaicheng2",
+      "keyword": "万科未来城二期",
+      "aliases": ["万科未来城二期", "万科未来城2期", "万科未来城桂语里"],
+      "note": "核对二期和桂语里的对应关系，确认具体楼栋。",
+      "targets": [
+        {"areas": [117, 120], "rooms": [4]}
+      ],
+      "floors": [11],
+      "excludeAliases": ["未来城一期", "未来城三期"],
+      "name": "万科未来城二期",
+      "district": "余杭",
+      "tier": "primary",
+      "order": 12,
+      "label": "118–119㎡四房",
+      "height": "11层",
+      "built": "2018-03参考，分组团核",
+      "density": "2.5*",
+      "green": "30%*",
+      "parking": "待核",
+      "links": ["https://hz.5i5j.com/solds/yuhangqu/p6n4/"],
+      "samples": [
+        {"date": "2026-06-27", "area": 119.04, "total": 289, "layout": "四房两卫", "detail": "具体组团及楼栋待核", "links": ["https://hz.5i5j.com/solds/yuhangqu/p6n4/"], "prior": true}
+      ],
+      "parent": "万科未来城"
+    },
+    {
+      "id": "zitengyuan",
+      "keyword": "紫藤苑南区",
+      "aliases": ["紫藤苑南区"],
+      "note": "核对轨道线路、振动和固定车位，检查厨卫与管道。",
+      "targets": [
+        {"areas": [137, 140], "rooms": [3, 4]}
+      ],
+      "floors": [10, 11],
+      "excludeAliases": ["北区"],
+      "name": "中海紫藤苑南区",
+      "district": "西湖",
+      "tier": "primary",
+      "order": 13,
+      "label": "138–139㎡",
+      "height": "10–11层",
+      "built": "2011–2013年（交付/建成口径）",
+      "density": "2.5",
+      "green": "30%",
+      "parking": "0.57–0.70*。另有1:1",
+      "links": ["https://hz.5i5j.com/solds/xihuqu/a6r3n2/", "https://xinpan.zjol.com.cn/loupan/ziliao-1715.html"],
+      "samples": [
+        {"date": "2026-05-14", "area": 138.99, "total": 365, "layout": "三房两卫", "detail": "具体栋待核", "links": ["https://hz.5i5j.com/solds/xihuqu/a6p7n2/"]}
+      ],
+      "parent": "紫藤苑"
+    },
+    {
+      "id": "hejing",
+      "keyword": "合景天峻",
+      "aliases": ["合景天峻", "天峻公寓"],
+      "note": "确认住宅性质，听路噪，查看梯厅和公区维护。",
+      "targets": [
+        {"areas": [126, 129], "rooms": [4]}
+      ],
+      "floors": [18],
+      "name": "合景天峻",
+      "district": "余杭",
+      "tier": "primary",
+      "order": 14,
+      "label": "127–128㎡四房",
+      "height": "18层",
+      "built": "2016年底–2017年",
+      "density": "2.6",
+      "green": "30%",
+      "parking": "约1.15*",
+      "links": ["https://hz.5i5j.com/solds/yuhangqu/a5p7n2/", "https://xinpan.zjol.com.cn/loupan/ziliao-2523.html"],
+      "samples": [
+        {"date": "2026-03-19", "area": 127.94, "total": 325, "layout": "四房两卫", "detail": "具体栋核", "links": ["https://hz.5i5j.com/solds/yuhangqu/a5p7n2/"], "prior": true}
+      ]
+    },
+    {
+      "id": "ziyueyunchen",
+      "keyword": "紫阅云宸里",
+      "aliases": ["紫阅云宸里"],
+      "note": "核对高架距离和日照，确认报价附加条件。",
+      "targets": [
+        {"areas": [136, 140], "rooms": [4]}
+      ],
+      "floors": [15, 16, 17, 18],
+      "name": "紫阅云宸里",
+      "district": "西湖",
+      "tier": "primary",
+      "order": 15,
+      "label": "137–139㎡四房",
+      "height": "15–18层",
+      "built": "2025年交付参考。平台建成2024，逐栋核实",
+      "density": "2.2",
+      "green": "35%",
+      "parking": "1.34（564/420）",
+      "links": ["https://xinpan.zjol.com.cn/loupan/ziliao-3825.html", "https://hz.5i5j.com/solds/xihuqu/a6p7r4/"],
+      "samples": [
+        {"date": "2026-04-27", "area": 137.41, "total": 473, "layout": "四房两卫", "detail": "中／15层", "links": ["https://hz.5i5j.com/solds/xihuqu/a6p7n2/", "https://hz.5i5j.com/sold/913241459.html"]}
+      ]
+    },
+    {
+      "id": "xixigongguan",
+      "keyword": "远洋西溪公馆",
+      "aliases": ["远洋西溪公馆"],
+      "note": "分南北区比较，只看普通平层，核实装修和产权面积。",
+      "targets": [
+        {"areas": [138, 142], "rooms": [3, 4]}
+      ],
+      "floors": [6, 7, 8, 9, 10, 11, 12, 13, 14],
+      "name": "远洋西溪公馆",
+      "district": "余杭",
+      "tier": "primary",
+      "order": 16,
+      "label": "139–141㎡平层",
+      "height": "6–14层等",
+      "built": "2021年分批（栋号待核）",
+      "density": "1.8",
+      "green": "30%",
+      "parking": "1.15–1.18*",
+      "links": ["https://hz.5i5j.com/sold/100000000048275/", "https://xinpan.zjol.com.cn/loupan/ziliao-1959.html"],
+      "samples": [
+        {"date": "2024-05-20", "area": 140.75, "total": 405, "layout": "四房两卫", "detail": "待核", "links": ["https://hz.5i5j.com/solds/yuhangqu/a6o1p7n5/"], "prior": true}
+      ]
+    },
+    {
+      "id": "feicuiwan",
+      "keyword": "绿城翡翠湾",
+      "aliases": ["绿城翡翠湾"],
+      "note": "区分一期与二期，核对地下室、外墙和车位。",
+      "targets": [
+        {"areas": [134, 141], "rooms": [3, 4]}
+      ],
+      "floors": [11],
+      "name": "绿城翡翠湾",
+      "district": "余杭",
+      "tier": "primary",
+      "order": 17,
+      "label": "135–140㎡平层",
+      "height": "11层",
+      "built": "一期2014年底。二期2015-06",
+      "density": "2.1*",
+      "green": "30.11%*",
+      "parking": "0.88*（一期平台口径）",
+      "links": ["https://m.fang.com/chengjiao/hz/?projcode=2011052684", "https://xinpan.zjol.com.cn/loupan/ziliao-2047.html"],
+      "samples": []
+    },
+    {
+      "id": "xixixiaohai",
+      "keyword": "西溪海小海",
+      "aliases": ["西溪海小海"],
+      "note": "查看小区维护及步行路线，低价先核房况与交易条件。",
+      "targets": [
+        {"areas": [129, 139], "rooms": [3, 4]}
+      ],
+      "floors": [18],
+      "name": "西溪海小海",
+      "district": "余杭",
+      "tier": "primary",
+      "order": 18,
+      "label": "130–138㎡",
+      "height": "18层",
+      "built": "2016年参考，具体苑核",
+      "density": "2.0*",
+      "green": "34%*",
+      "parking": "待核",
+      "links": ["https://hz.5i5j.com/solds/yuhangqu/a6r3/", "https://m.fang.com/xiaoqu/strategy/hz/2010185628.html"],
+      "samples": [
+        {"date": "2026-11-09", "area": 137.58, "total": null, "layout": "四房两卫", "detail": "低/18层", "links": ["https://hz.5i5j.com/sold/913207323.html"], "prior": true},
+        {"date": "2026-11-02", "area": 137.58, "total": null, "layout": "四房两卫", "detail": "中/18层", "links": ["https://hz.5i5j.com/sold/913919463.html"], "prior": true},
+        {"date": "2026-07-18", "area": 131.7, "total": 228, "layout": "三房两卫", "detail": "待核", "links": ["https://hz.5i5j.com/solds/yuhangqu/a6r3/"], "prior": true},
+        {"date": "2026-06-15", "area": 137.24, "total": 195, "layout": "四房两卫", "detail": "低/18层", "links": ["https://hz.5i5j.com/sold/913812345.html"], "prior": true},
+        {"date": "2026-03-25", "area": 136.91, "total": 235, "layout": "四房两卫", "detail": "待核", "links": ["https://hz.5i5j.com/solds/yuhangqu/a6r10n3/"], "prior": true}
+      ]
+    },
+    {
+      "id": "xixijunlu",
+      "keyword": "西溪君庐",
+      "aliases": ["西溪君庐"],
+      "note": "核实电梯、坡道和生活配套，洋房与联排分开。",
+      "targets": [
+        {"areas": [137, 148], "rooms": [3, 4]}
+      ],
+      "floors": [7],
+      "name": "西溪君庐",
+      "district": "余杭",
+      "tier": "primary",
+      "order": 19,
+      "label": "138–147㎡洋房",
+      "height": "7层",
+      "built": "2016-10参考",
+      "density": "1.5",
+      "green": "30%",
+      "parking": "1.27–1.42*（390/306或274，含联排）",
+      "links": ["https://hz.5i5j.com/solds/yuhangqu/a6o1p7n5/", "https://xinpan.zjol.com.cn/loupan/ziliao-2407.html"],
+      "samples": [
+        {"date": "2025-08-26", "area": 138.38, "total": 398, "layout": "三房三卫", "detail": "待核", "links": ["https://hz.5i5j.com/solds/yuhangqu/a6o1p7n5/"], "prior": true}
+      ],
+      "garden": true
+    },
+    {
+      "id": "yunhehu",
+      "keyword": "云和湖",
+      "aliases": ["云和湖"],
+      "note": "只看洋房。核实采光、防潮、物业和车位。",
+      "targets": [
+        {"areas": [122, 129], "rooms": [4]}
+      ],
+      "floors": [6, 7],
+      "name": "云和湖洋房",
+      "district": "西湖",
+      "tier": "primary",
+      "order": 20,
+      "label": "123–128㎡",
+      "height": "6–7层",
+      "built": "2020年参考",
+      "density": "3.0*（全盘）",
+      "green": "30%*",
+      "parking": "1.13*（全盘）",
+      "links": ["https://hz.esf.fang.com/chushou/16_5377934.htm"],
+      "samples": [
+        {"date": "2026-11-18", "area": 123.46, "total": 443, "layout": "四房两厅", "detail": "低/7层", "links": ["https://hz.esf.fang.com/chushou/16_5377934.htm"], "prior": true},
+        {"date": "2026-06-17", "area": 128.34, "total": 418, "layout": "四房两厅", "detail": "低/7层", "links": ["https://hz.esf.fang.com/chushou/16_5377934.htm"], "prior": true}
+      ],
+      "garden": true
+    },
+    {
+      "id": "qiushili",
+      "keyword": "和家园求是里",
+      "aliases": ["和家园求是里"],
+      "note": "核实电梯、坡道、防潮和车库路线。",
+      "targets": [
+        {"areas": [124, 139], "rooms": [3, 4]}
+      ],
+      "floors": [6, 7],
+      "name": "和家园求是里",
+      "district": "西湖",
+      "tier": "primary",
+      "order": 21,
+      "label": "125–138㎡洋房",
+      "height": "6–7层",
+      "built": "2016年底参考",
+      "density": "1.2*。另有2.5口径",
+      "green": "30%*。平台口径冲突",
+      "parking": "0.97（569/588）*",
+      "links": ["https://m.fang.com/xiaoqu/hz/2011153054.html", "https://hz.5i5j.com/solds/xihuqu/a5p7r3n2/"],
+      "samples": [
+        {"date": "2026-04-11", "area": 128.46, "total": 429, "layout": "三房一厅（平台）", "detail": "6层", "links": ["https://m.fang.com/xiaoqu/hz/2011153054.html"], "prior": true},
+        {"date": "2026-03-28", "area": 127.17, "total": 400, "layout": "三房两卫", "detail": "中/6层", "links": ["https://hz.5i5j.com/solds/xihuqu/a5p7r3n2/"], "prior": true}
+      ],
+      "garden": true,
+      "parent": "和家园"
+    },
+    {
+      "id": "xihuguojicheng",
+      "keyword": "西湖国际城",
+      "aliases": ["西湖国际城"],
+      "note": "只看洋房，先核楼栋和证载面积，高层单价另计。",
+      "targets": [
+        {"areas": [110, 200], "rooms": [3, 4]}
+      ],
+      "floors": [6, 7],
+      "name": "西湖国际城洋房",
+      "district": "西湖",
+      "tier": "primary",
+      "order": 22,
+      "label": "证载≥110㎡",
+      "height": "6–7层",
+      "built": "2019年底（分期待核）",
+      "density": "2.9*（全盘）",
+      "green": "30%*",
+      "parking": "1.08*（1876/1736，含访客位）",
+      "links": ["https://hz.5i5j.com/sold/100000000018573/a5/", "https://xinpan.zjol.com.cn/loupan/ziliao-2692.html"],
+      "samples": [],
+      "garden": true
+    },
+    {
+      "id": "zijinmingmen",
+      "keyword": "紫金名门",
+      "aliases": ["紫金名门", "紫蝶苑"],
+      "note": "只看洋房，核对临街底商、车位和合法面积。",
+      "targets": [
+        {"areas": [135, 137], "rooms": [3, 4]}
+      ],
+      "floors": [6],
+      "name": "紫金名门洋房",
+      "district": "西湖",
+      "tier": "primary",
+      "order": 23,
+      "label": "约136㎡",
+      "height": "6层",
+      "built": "2016年11月起参考",
+      "density": "3.0*（全盘）",
+      "green": "30%*",
+      "parking": "0.91*（1193/1312）",
+      "links": ["https://www.kfw001.com/house/info/4819.html", "https://www.kfw001.com/house/info/4819.html"],
+      "samples": [],
+      "garden": true
+    },
+    {
+      "id": "yuxihuayuan",
+      "keyword": "黄龙和山",
+      "aliases": ["御溪花苑"],
+      "note": "核对御溪花苑组团和道路噪声。",
+      "targets": [
+        {"areas": [134, 141], "rooms": [3, 4]}
+      ],
+      "floors": [8],
+      "name": "复地黄龙和山御溪花苑",
+      "district": "西湖",
       "tier": "comparison",
-      "note": "仅作补充比较；各组团和大户型分别核价，不套用小户型成交。",
-      "targets": [{"label": "110㎡以上 · 三房及以上", "areas": [110, 160], "rooms": [3, 4, 5], "order": 12}],
+      "label": "135–140㎡",
+      "height": "8层",
+      "built": "2015",
+      "density": "1.6",
+      "green": "30%",
+      "parking": "待核",
+      "links": [],
+      "samples": [],
+      "parent": "黄龙和山"
+    },
+    {
+      "id": "qilanyuan",
+      "keyword": "坤和玉泉",
+      "aliases": ["栖岚院"],
+      "note": "不同楼型分开核价，实走生活圈。",
+      "targets": [
+        {"areas": [111, 113], "rooms": [3, 4]},
+        {"areas": [137, 139], "rooms": [3, 4]}
+      ],
+      "floors": [6, 13],
+      "name": "万科坤和玉泉栖岚院",
+      "district": "西湖",
+      "tier": "comparison",
+      "label": "112㎡/138㎡",
+      "height": "13/6层",
+      "built": "2017",
+      "density": "待核",
+      "green": "待核",
+      "parking": "待核",
+      "links": [],
+      "samples": [],
+      "parent": "坤和玉泉"
+    },
+    {
+      "id": "baimazundi",
+      "keyword": "白马尊邸",
+      "aliases": ["白马尊邸"],
+      "note": "核住宅用途、翻新、停车和电梯。",
+      "targets": [
+        {"areas": [124, 129], "rooms": [3, 4]}
+      ],
+      "floors": [18],
+      "name": "白马尊邸住宅",
+      "district": "西湖",
+      "tier": "comparison",
+      "label": "125–128㎡",
+      "height": "18层",
+      "built": "2008–2009",
+      "density": "待核",
+      "green": "待核",
+      "parking": "待核",
+      "links": [],
+      "samples": []
+    },
+    {
+      "id": "qushuiyuan",
+      "keyword": "三墩颐景园",
+      "aliases": ["颐景园曲水苑"],
+      "note": "核对组团、维修与停车。",
+      "targets": [
+        {"areas": [132, 139], "rooms": [3, 4]}
+      ],
+      "floors": [10, 11, 12, 13],
+      "name": "三墩颐景园曲水苑",
+      "district": "西湖",
+      "tier": "comparison",
+      "label": "133–138㎡",
+      "height": "10–13层",
+      "built": "2003–2005",
+      "density": "待核",
+      "green": "待核",
+      "parking": "待核",
+      "links": [],
+      "samples": [],
+      "parent": "颐景园"
+    },
+    {
+      "id": "hejiayuanzi",
+      "keyword": "和家园紫园",
+      "aliases": ["和家园紫园"],
+      "note": "与求是里分开比较。",
+      "targets": [
+        {"areas": [138, 140], "rooms": [3, 4]}
+      ],
+      "floors": [10],
+      "name": "和家园紫园",
+      "district": "西湖",
+      "tier": "comparison",
+      "label": "139㎡",
+      "height": "10层",
+      "built": "2009",
+      "density": "待核",
+      "green": "待核",
+      "parking": "待核",
+      "links": [],
+      "samples": [],
+      "parent": "和家园"
+    },
+    {
+      "id": "xixidieyuan2",
+      "keyword": "西溪蝶园二期",
+      "aliases": ["西溪蝶园二期", "西溪蝶园2期"],
+      "note": "只看普通平层，核房龄与实际维护。",
+      "targets": [
+        {"areas": [134, 142], "rooms": [3, 4]}
+      ],
+      "floors": [13, 14, 15, 16],
+      "name": "西溪蝶园二期",
+      "district": "西湖",
+      "tier": "comparison",
+      "label": "135–141㎡普通平层",
+      "height": "13–16层",
+      "built": "2012前后",
+      "density": "待核",
+      "green": "待核",
+      "parking": "待核",
+      "links": ["https://m.fang.com/chengjiao/hz/?projcode=2010318070"],
+      "samples": [],
+      "parent": "西溪蝶园"
+    },
+    {
+      "id": "xixihuafu",
+      "keyword": "西溪华府",
+      "aliases": ["西溪华府"],
+      "note": "核房龄及公共维护，按同户型比较。",
+      "targets": [
+        {"areas": [116, 117], "rooms": [3]}
+      ],
+      "floors": [11],
+      "name": "中海西溪华府",
+      "district": "西湖",
+      "tier": "comparison",
+      "label": "116.53㎡三房两卫",
+      "height": "11层产品",
+      "built": "2013–2015参考",
+      "density": "待核",
+      "green": "待核",
+      "parking": "待核",
+      "links": ["https://hz.5i5j.com/solds/xihuqu/a5r3n2/"],
+      "samples": [
+        {"date": "2026-06-14", "area": 116.53, "total": 495, "layout": "三房两卫", "detail": "11层产品", "links": ["https://hz.5i5j.com/solds/xihuqu/a5r3n2/"], "prior": true}
+      ]
+    },
+    {
+      "id": "xixihuadong",
+      "keyword": "西溪华东园",
+      "aliases": ["西溪华东园"],
+      "note": "先核住宅产权和楼栋。",
+      "targets": [
+        {"areas": [138, 140], "rooms": [3, 4]}
+      ],
+      "floors": [14, 18],
+      "name": "西溪华东园",
+      "district": "余杭",
+      "tier": "comparison",
+      "label": "139㎡",
+      "height": "14/18层产品",
+      "built": "待核",
+      "density": "待核",
+      "green": "待核",
+      "parking": "待核",
+      "links": ["https://hz.5i5j.com/solds/yuhangquliuxia/a6p7r3/"],
+      "samples": []
+    },
+    {
+      "id": "xixifenghua",
+      "keyword": "金地西溪风华",
+      "aliases": ["西溪风华"],
+      "note": "核电梯、合法面积，平层与叠墅分开。",
+      "targets": [
+        {"areas": [134, 137], "rooms": [3, 4]}
+      ],
+      "floors": [5, 6],
+      "name": "金地西溪风华",
+      "district": "余杭",
+      "tier": "comparison",
+      "label": "135–136㎡",
+      "height": "5–6层等",
+      "built": "2017–2018",
+      "density": "1.5",
+      "green": "30%",
+      "parking": "1.34*",
+      "links": ["https://hz.5i5j.com/solds/yuhangqu/a6p7r4/"],
+      "samples": []
+    },
+    {
+      "id": "xiwang",
+      "keyword": "万科溪望",
+      "aliases": ["万科溪望", "溪望尚庭"],
+      "note": "特殊赠送与普通平层分开。",
+      "targets": [
+        {"areas": [124, 139], "rooms": [3, 4]}
+      ],
+      "floors": [7],
+      "name": "万科溪望（溪望尚庭）",
+      "district": "余杭",
+      "tier": "comparison",
+      "label": "125–138㎡洋房",
+      "height": "7层",
+      "built": "2018",
+      "density": "1.5",
+      "green": "待核",
+      "parking": "待核",
+      "links": ["https://xinpan.zjol.com.cn/loupan/ziliao-2705.html"],
+      "samples": [],
+      "garden": true
+    },
+    {
+      "id": "huanxiufu",
+      "keyword": "华夏四季",
+      "aliases": ["华夏四季", "环秀府"],
+      "note": "只看洋房，核实具体楼栋。",
+      "targets": [
+        {"areas": [126, 140], "rooms": [3, 4]}
+      ],
+      "floors": [7, 8],
+      "name": "华夏四季洋房（环秀府）",
+      "district": "余杭",
+      "tier": "comparison",
+      "label": "127–139㎡",
+      "height": "7–8层",
+      "built": "待核",
+      "density": "待核",
+      "green": "待核",
+      "parking": "待核",
+      "links": ["https://m.fang.com/chengjiao/hz/?projcode=2010182588"],
+      "samples": [],
+      "garden": true
+    },
+    {
+      "id": "weilaiyue2",
+      "keyword": "未来悦二期",
+      "aliases": ["未来悦二期", "未来悦2期", "云蔚轩"],
+      "note": "核小四房尺度、低层采光与分期。",
+      "targets": [
+        {"areas": [110, 114], "rooms": [3, 4]},
+        {"areas": [125, 127], "rooms": [3, 4]}
+      ],
+      "floors": [14, 16],
+      "name": "阳光城未来悦二期（云蔚轩）",
+      "district": "余杭",
+      "tier": "comparison",
+      "label": "111–113㎡、126㎡另评",
+      "height": "14/16层样本",
+      "built": "待核",
+      "density": "待核",
+      "green": "待核",
+      "parking": "待核",
+      "links": ["https://hz.5i5j.com/ershoufang/100000000018412/"],
+      "samples": [],
+      "parent": "未来悦"
+    },
+    {
+      "id": "yunkongcheng",
+      "keyword": "万科天空之城",
+      "aliases": ["万科天空之城", "云空城"],
+      "note": "先核楼高及梯户比。",
+      "targets": [
+        {"areas": [118, 120], "rooms": [3, 4]},
+        {"areas": [135, 200], "rooms": [3, 4]}
+      ],
+      "name": "万科天空之城（云空城）",
+      "district": "余杭",
+      "tier": "comparison",
+      "label": "119㎡/135㎡以上",
+      "height": "具体目标楼栋总高待核",
+      "built": "待核",
+      "density": "待核",
+      "green": "待核",
+      "parking": "待核",
+      "links": ["https://hz.5i5j.com/solds/yuhangqu/a5p7/"],
+      "samples": [
+        {"date": "2026-08-30", "area": 119.22, "total": 428, "layout": "三房两卫", "detail": "待核", "links": ["https://hz.5i5j.com/solds/yuhangqu/a5p7/"], "prior": true},
+        {"date": "2026-06-16", "area": 119.23, "total": 460, "layout": "三房两卫", "detail": "待核", "links": ["https://hz.5i5j.com/solds/yuhangqu/a5p7/"], "prior": true}
+      ]
+    },
+    {
+      "id": "qinqin3",
+      "keyword": "亲亲家园三期",
+      "aliases": ["亲亲家园三期", "亲亲家园3期"],
+      "note": "检查房龄、维护与停车。",
+      "targets": [
+        {"areas": [136, 137], "rooms": [3, 4]}
+      ],
+      "floors": [17],
+      "name": "亲亲家园三期",
+      "district": "余杭",
+      "tier": "comparison",
+      "label": "136.55㎡",
+      "height": "17层产品",
+      "built": "约2009",
+      "density": "待核",
+      "green": "待核",
+      "parking": "待核",
+      "links": ["https://hz.5i5j.com/solds/yuhangqu/a6n3/"],
+      "samples": [
+        {"date": "2026-08-06", "area": 136.55, "total": 219, "layout": "三房两卫", "detail": "具体成交楼栋待核", "links": ["https://hz.5i5j.com/solds/yuhangqu/a6n3/"], "prior": true}
+      ],
+      "parent": "亲亲家园"
+    },
+    {
+      "id": "xinhupeilin",
+      "keyword": "新湖菲林",
+      "aliases": ["新湖菲林"],
+      "note": "核实总楼高和交通。",
+      "targets": [
+        {"areas": [118, 120], "rooms": [3, 4]}
+      ],
+      "name": "新湖菲林",
+      "district": "余杭",
+      "tier": "comparison",
+      "label": "118.96㎡",
+      "height": "目标楼栋待核",
+      "built": "待核",
+      "density": "待核",
+      "green": "待核",
+      "parking": "待核",
+      "links": ["https://hz.5i5j.com/solds/yuhangqu/a5p7/"],
+      "samples": [
+        {"date": "2026-08-31", "area": 118.96, "total": 305, "layout": "三房两卫", "detail": "待核", "links": ["https://hz.5i5j.com/solds/yuhangqu/a5p7/"], "prior": true}
+      ]
+    },
+    {
+      "id": "diyicheng",
+      "keyword": "奥克斯缔逸城",
+      "aliases": ["奥克斯缔逸城"],
+      "note": "核住宅用途、商业分流、总层数与噪声。",
+      "targets": [
+        {"areas": [111, 115], "rooms": [3, 4]}
+      ],
+      "name": "奥克斯缔逸城住宅部分",
+      "district": "余杭",
+      "tier": "comparison",
+      "label": "112–114㎡",
+      "height": "目标楼栋待核",
+      "built": "待核",
+      "density": "待核",
+      "green": "待核",
+      "parking": "待核",
+      "links": ["https://m.fang.com/chengjiao/hz/?projcode=2011183028"],
+      "samples": []
+    }
+  ],
+  "otherProjects": [
+    {
+      "name": "滨江知学风华里",
+      "status": "期房观察",
+      "district": "西湖",
+      "label": "118/129/139㎡",
+      "height": "14–17层规划",
+      "links": [],
+      "samples": []
+    },
+    {
+      "name": "金地自在城求学里",
+      "status": "暂缓 高层",
+      "district": "西湖",
+      "label": "125–130㎡",
+      "height": "26层",
+      "links": ["https://hz.5i5j.com/solds/xihuqu/a5/"],
+      "samples": []
+    },
+    {
+      "name": "金地自在城林溪里",
+      "status": "暂缓 高层",
+      "district": "西湖",
+      "label": "149㎡",
+      "height": "26层",
+      "links": ["https://hz.5i5j.com/solds/xihuqu/a6o1r4/"],
+      "samples": [
+        {"date": "2026-08-17", "area": 149.78, "total": 355, "layout": "四房两卫", "detail": "26层产品", "links": ["https://hz.5i5j.com/solds/xihuqu/a6o1r4/"], "prior": true}
+      ]
+    },
+    {
+      "name": "翠语彩虹里",
+      "status": "暂缓 高层",
+      "district": "西湖",
+      "label": "139㎡",
+      "height": "20–26层",
+      "links": ["https://hz.5i5j.com/solds/xihuqu/a6p7r4/"],
+      "samples": [
+        {"date": "2026-06-16", "area": 139.27, "total": 336, "layout": "四房两卫", "detail": "20–26层产品", "links": ["https://hz.5i5j.com/solds/xihuqu/a6p7r4/"], "prior": true},
+        {"date": "2026-04-19", "area": 139.94, "total": 350, "layout": "四房两卫", "detail": "20–26层产品", "links": ["https://hz.5i5j.com/solds/xihuqu/a6p7r4/"], "prior": true}
+      ]
+    },
+    {
+      "name": "龙湖春森俪湾",
+      "status": "暂缓 高层",
+      "district": "西湖",
+      "label": "119㎡",
+      "height": "33–34层",
+      "links": [],
+      "samples": []
+    },
+    {
+      "name": "古墩彩虹轩",
+      "status": "暂缓 高层",
+      "district": "西湖",
+      "label": "114㎡",
+      "height": "27层",
+      "links": [],
+      "samples": []
+    },
+    {
+      "name": "建发金辉紫璋台",
+      "status": "暂缓 高层及噪声",
+      "district": "西湖",
+      "label": "125–140㎡",
+      "height": "31–32层可售",
+      "links": ["https://xinpan.zjol.com.cn/loupan/ziliao-3336.html"],
+      "samples": []
+    },
+    {
+      "name": "云谷公寓（万科融信西雅图）",
+      "status": "暂缓 高层及噪声",
+      "district": "西湖",
+      "label": "122/139㎡",
+      "height": "32–34层",
+      "links": ["https://zjjcmspublic.oss-cn-hangzhou-zwynet-d01-a.internet.cloud.zj.gov.cn/jcms_files/jcms1/web1756/site/attach/-1/2406061727051413664.pdf"],
+      "samples": []
+    },
+    {
+      "name": "绿都云和湖高层",
+      "status": "暂缓 高层",
+      "district": "西湖",
+      "label": "117–118㎡",
+      "height": "33–34层",
+      "links": ["https://hz.5i5j.com/ershoufang/100000000043252/a5/"],
+      "samples": []
+    },
+    {
+      "name": "西湖国际城高层",
+      "status": "暂缓 高层",
+      "district": "西湖",
+      "label": "115–118㎡",
+      "height": "29–34层等",
+      "links": ["https://hz.5i5j.com/sold/100000000018573/a5/"],
+      "samples": []
+    },
+    {
+      "name": "中旅紫金名门高层",
+      "status": "暂缓 高层",
+      "district": "西湖",
+      "label": "122–123㎡",
+      "height": "33层",
+      "links": ["https://hz.5i5j.com/solds/xihuqu/a5r4n2/"],
+      "samples": []
+    },
+    {
+      "name": "绿汀春晓",
+      "status": "暂缓 高层",
+      "district": "余杭",
+      "label": "125–139㎡",
+      "height": "21–26层",
+      "links": ["https://hz.5i5j.com/solds/yuhangqu/a6n3/"],
+      "samples": [
+        {"date": "2026-09-19", "area": 139.86, "total": 439, "layout": "四房两卫", "detail": "高层产品", "links": ["https://hz.5i5j.com/solds/yuhangqu/a6p7r4/"]},
+        {"date": "2026-08-12", "area": 139.18, "total": 437, "layout": "四房两卫", "detail": "高层产品", "links": ["https://hz.5i5j.com/solds/yuhangqu/a6p7r4/"]}
+      ]
+    },
+    {
+      "name": "金地自在城玛瑙湾",
+      "status": "暂缓 高层",
+      "district": "西湖",
+      "label": "126.24㎡",
+      "height": "25层样本",
+      "links": ["https://hz.5i5j.com/ershoufang/100000000042472/o1/"],
+      "samples": []
+    },
+    {
+      "name": "银城云谷天境高层",
+      "status": "暂缓 高层",
+      "district": "西湖",
+      "label": "124.91㎡",
+      "height": "33层",
+      "links": ["https://hz.5i5j.com/ershoufang/100000000059113/"],
+      "samples": []
+    },
+    {
+      "name": "上实海上海／白洋港城",
+      "status": "暂缓 噪声/楼高",
+      "district": "余杭",
+      "label": "≥110㎡另筛",
+      "height": "目标楼栋待核",
+      "links": ["https://zzhz.zjol.com.cn/ycpd/wbgrym/201904/t20190409_9862694.shtml"],
+      "samples": []
+    },
+    {
+      "name": "合景映月台",
+      "status": "明确排除",
+      "district": "余杭",
+      "label": "—",
+      "height": "—",
+      "links": [],
       "samples": []
     }
   ]

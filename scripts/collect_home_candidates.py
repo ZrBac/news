@@ -21,7 +21,7 @@ from site_config import site_url
 
 MAX_PAGE = 2_500_000
 ROOT = Path(__file__).resolve().parents[1]
-REVISION = 'focused-candidates-v2'
+REVISION = 'west-hangzhou-20261220'
 BEIJING = dt.timezone(dt.timedelta(hours=8))
 MAX_SNAPSHOT = 3_000_000
 
@@ -53,7 +53,7 @@ def public_snapshot(value):
     """Allow only public listing fields; never carry notebook data into Pages."""
     if (not isinstance(value, dict) or value.get('schema') != 1
             or not isinstance(value.get('items'), list) or len(value['items']) > 500
-            or not isinstance(value.get('sources'), list) or len(value['sources']) > 50):
+            or not isinstance(value.get('sources'), list) or len(value['sources']) > 64):
         raise ValueError('Invalid candidate snapshot')
     checked = dt.datetime.fromisoformat(value['updatedAt'].replace('Z', '+00:00'))
     if checked.tzinfo is None:
@@ -281,6 +281,19 @@ def parse_resale(source, config):
     return result
 
 
+def community_matches(name, title, config):
+    """Only trust a phase in the title when the listing names its parent project."""
+    name, title = (re.sub(r'[\s·（）()【】]', '', value) for value in (name, title))
+    if any(alias in name or alias in title for alias in config.get('excludeAliases', [])):
+        return False
+    aliases = config['aliases']
+    if any(alias in name for alias in aliases):
+        return True
+    return bool(config.get('parent') and config['parent'] in name and any(
+        alias in title and not re.search(r'(?:近|旁|对面|隔壁|毗邻)' + re.escape(alias), title)
+        for alias in aliases))
+
+
 def parse_resale_list(source, config):
     """Read the residential list, not nearby recommendations or search snippets."""
     tree = Tree(source).root
@@ -312,8 +325,7 @@ def parse_resale_list(source, config):
             continue
         title = detail.first('h3').text()
         if focused and (not config['scanAreas'][0] <= areas[0] <= areas[1] <= config['scanAreas'][1]
-                        or not any(alias in values[3] or alias in title for alias in config['aliases'])
-                        or any(alias in values[3] or alias in title for alias in config.get('excludeAliases', []))):
+                        or not community_matches(values[3], title, config)):
             continue
         layout = re.fullmatch(r'\d室\d厅(?:\d卫)?', values[1])
         if not layout or not values[3]:
@@ -324,7 +336,7 @@ def parse_resale_list(source, config):
             layout_text += {'两': '2', '双': '2', '一': '1', '二': '2'}.get(baths[1], baths[1]) + '卫'
         # Some platforms combine east/west phases under one project name. Only
         # explicit matches in the card can establish the watched community.
-        result.append(dict(id='resale-' + match[1], kind='resale', name=config['communityName'] if focused else values[3], district=config['district'],
+        result.append(dict(id='resale-' + match[1], kind='resale', name=values[3], district=config['district'],
                            region=config['region'], address='', title=title, url=url,
                            unitPrice=None, total=price, priceBasis='listing', areas=areas, layout=layout_text,
                            orientation=values[2], status='平台挂牌', source=config['id']))
@@ -395,15 +407,14 @@ def sources():
     # estimates must never replace observed asking prices or hide comparisons.
     watch = json.loads((ROOT / 'news/home-watchlist.json').read_text())
     for community in watch['communities']:
-        scan = ([math.floor(min(t['areas'][0] for t in community['targets'])),
-                 math.ceil(max(t['areas'][1] for t in community['targets']))]
-                if community['tier'] == 'primary' else [110, 160])
+        scan = [math.floor(min(t['areas'][0] for t in community['targets'])),
+                math.ceil(max(t['areas'][1] for t in community['targets']))]
         area_filter = ','.join(map(str, scan))
         result.append(dict(id='resale-watch-' + community['id'],
                            name='房天下 · ' + community['name'] + f' {scan[0]}–{scan[1]}㎡',
                            scanAreas=scan,
-                           communityName=community['name'], keyword=community['keyword'],
-                           aliases=community['aliases'], district=community['district'], region=community['region'],
+                           parent=community.get('parent'), keyword=community['keyword'],
+                           aliases=community['aliases'], district=community['district'], region=community.get('region', ''),
                            excludeAliases=community.get('excludeAliases', []),
                            kind='resale', parser='community',
                            url=f'https://m.fang.com/esf/hz/a{area_filter}/?keyword=' + urllib.parse.quote(community['keyword'])))
@@ -458,7 +469,7 @@ def collect(previous=None, loader=fetch):
     checked = stamp()
     fresh, checks, outcomes = {}, [], {}
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
         for config, found, pages in pool.map(lambda c: read_source(c, loader), sources()):
             success = all(p['ok'] for p in pages)
             old_check = old_sources.get(config['id'], {})
@@ -483,9 +494,10 @@ def collect(previous=None, loader=fetch):
         if item['id'] in fresh:
             continue
         outcome = outcomes.get(item['source'])
-        read_ok = False
-        if outcome:
-            _, _, read_ok = outcome
+        # Retiring a watch must not leave its rows marked stale forever.
+        if not outcome and item['source'].startswith('resale-watch-'):
+            continue
+        read_ok = bool(outcome and outcome[2])
         # An unseen row may have moved onto a failed page. Never infer absence
         # from an incomplete source scan or refresh the old observation date.
         retained.append(dict(item, **({'missing': True} if read_ok else {'stale': True})))
@@ -512,9 +524,12 @@ def collect(previous=None, loader=fetch):
     # Keep a bounded history of items that fell off the sampled pages.
     cutoff = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=30)).isoformat()
     items = [x for x in items if candidate_fits(x) and (not x.get('missing') or x['checkedAt'] >= cutoff)]
+    # Keep named observations ahead of broad district samples at the snapshot cap.
+    items.sort(key=lambda x: (bool(x.get('missing') or x.get('stale')),
+                              not x['source'].startswith('resale-watch-')))
     return {'schema': 1, 'updatedAt': checked, 'sources': checks, 'items': items[:500],
-            'coverage': '求学里读取124–131㎡、鹭影轩120–122㎡、紫璋台124–141㎡、紫郡东苑138–141㎡；西溪华府、西庐、河滨之城读取110–160㎡。各读取住宅列表前30条，不限制挂牌总价。另保留西湖、余杭、上城新房各最多3页，原有板块300–350万住宅列表前30条和西溪悦城搜索。仅收录110㎡以上、至少3室的线索。按房源编号去重，不同编号仍可能为同一套房；不是全量市场。',
-            'notice': '页面报价不等于成交价或可售承诺；税费、车位和装修另核实。每日上午 9 点、下午 4 点检查。通勤尚未核实。'}
+            'coverage': '主选和补充小区按目标面积每天各查住宅列表前 30 条，采集时不限总价。另查西湖、余杭、上城新房各最多 3 页、部分板块 300–350 万住宅及西溪悦城。按房源编号去重，可能仍有重复或遗漏。',
+            'notice': '每天北京时间 09:12 开始检查。页面报价不等于成交价或可售承诺，税费、车位和装修另核实。'}
 
 
 def write_atomic(path, value):

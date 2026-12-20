@@ -163,7 +163,9 @@ async function readBook(page) {
     );
     const groupCount = await page.locator(".candidate-group").count();
     const listingCount = await page.locator(".candidate-card").count();
-    assert(groupCount > 0 && listingCount >= groupCount, "new entrance groups listings under the old worker");
+    assert(groupCount > 0 && listingCount > 0, "new entrance shows the watchlist and listings under the old worker");
+    assert.equal(await page.locator(".candidate-group .candidate-card").count(), listingCount,
+      "each listing belongs to its project, even when other projects are reference only");
     assert.deepEqual(
       await readBook(page),
       book,

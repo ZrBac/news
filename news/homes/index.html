@@ -67,22 +67,20 @@
       >
         <div class="home-list-heading">
           <div>
-            <h2 id="discover-title">关注房源</h2>
+            <h2 id="discover-title">城西选房</h2>
             <p class="home-muted" id="candidate-summary">正在整理候选房源…</p>
           </div>
         </div>
         <p id="candidate-requirements" class="home-muted">
-          110㎡及以上 · 至少 3 室 · 重点看两卫，未披露时另行核实
+          110㎡起 · 三室起 · 优先两卫 · 总高超过 19 层需核实一梯一户
         </p>
-        <details class="home-watch-reference">
-          <summary>关注清单与参考价 · 7 个小区</summary>
-          <div id="candidate-watch-reference"></div>
-        </details>
         <div class="home-filters home-candidate-filters">
-          <label><span class="home-muted">小区范围</span><select id="candidate-community"><option value="priority">优先候选</option><option value="comparison">补充比较</option><option value="watched">全部关注小区</option><option value="all">全部房源</option></select></label>
+          <label><span class="home-muted">小区范围</span><select id="candidate-community"><option value="priority">主选 · 按约看顺序</option><option value="comparison">补充比较</option><option value="watched">全部关注小区</option><option value="all">全部房源</option></select></label>
           <label><span class="home-muted">挂牌上限（万元）</span><input id="candidate-budget" type="number" min="1" max="100000" step="10" value="400" inputmode="decimal" /></label>
         </div>
-        <details class="home-advanced">
+        <div class="home-filter-tools">
+          <label id="candidate-listed-label"><input type="checkbox" id="candidate-listed" />只看有结果的小区</label>
+          <details class="home-advanced">
           <summary>更多筛选</summary>
           <div class="home-filters home-candidate-filters">
           <label
@@ -107,7 +105,7 @@
             ><select id="candidate-area">
               <option value="">全部覆盖区域</option>
               <option value="西湖">西湖</option>
-              <option value="余杭">余杭 · 西溪及周边</option>
+              <option value="余杭">余杭</option>
               <option value="上城">上城</option>
             </select></label
           >
@@ -118,7 +116,8 @@
             </select></label
           >
         </div>
-        </details>
+          </details>
+        </div>
         <p id="candidate-message" class="home-muted" role="status"></p>
         <div id="candidate-changes" class="candidate-changes"></div>
         <div
@@ -126,12 +125,15 @@
           aria-live="polite"
         ></div>
         <button id="candidate-more" hidden>再看一些</button>
+        <details class="home-watch-reference">
+          <summary>期房观察、暂缓与排除</summary>
+          <div id="candidate-watch-reference"></div>
+        </details>
         <details class="home-help">
           <summary>覆盖范围、更新时间和通勤</summary>
           <p id="candidate-coverage"></p>
           <p>
-            面积或户型不明确，以及展示范围内含不足
-            110㎡或两室及以下户型的新盘，暂不收录。重点小区优先匹配关注面积及房间数，同小区其他大户型排在后面。列表未披露卫生间数量时，会单独提示核实。
+            主选和补充按目标面积、房间数和楼栋筛选，排除明确不足两卫的挂牌。平台未披露总高、梯户比或产权时仍需核实。平台无法核实一梯一户，已知总高超过 19 层的挂牌暂不纳入主选。只看洋房的小区需要有洋房说明或符合目标的总高记录。查看其他户型或新房，请选“全部房源”。
           </p>
           <p>
             总价参考和按均价估算的金额，不代表有对应房号在售。挂牌价格、余房、税费、车位、装修需要分别核实。
@@ -153,7 +155,7 @@
       </div>
       <noscript>开启 JavaScript 后可查看和筛选房源。</noscript>
       <footer class="home-footer">
-        <span>公开房源 · 每天检查两次</span
+        <span>公开房源 · 每天 09:12 检查</span
         ><button id="install-app">安装到桌面</button>
       </footer>
     </main>

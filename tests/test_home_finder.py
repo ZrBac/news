@@ -149,7 +149,7 @@ class CandidateTests(unittest.TestCase):
         found = collector.parse_resale_list(html, config)
         self.assertEqual(len(found), 1)
         self.assertEqual(found[0]['total'], 420)
-        self.assertEqual(found[0]['name'], '紫郡东苑')
+        self.assertEqual(found[0]['name'], '协安紫郡')
         self.assertEqual(found[0]['layout'], '3室2厅2卫')
         self.assertEqual(found[0]['priceBasis'], 'listing')
         with self.assertRaises(ValueError):
@@ -159,7 +159,17 @@ class CandidateTests(unittest.TestCase):
 
     def test_watch_sources_replace_old_broad_community_searches(self):
         sources = collector.sources()
-        self.assertEqual(len([s for s in sources if s.get('parser') == 'community']), 7)
+        watches = {s['id']: s for s in sources if s.get('parser') == 'community'}
+        self.assertEqual(len(watches), 39)
+        self.assertNotIn('resale-watch-qiuxueli', watches)
+        self.assertNotIn('resale-watch-zizhangtai', watches)
+        self.assertEqual(watches['resale-watch-baojiayufu']['scanAreas'], [119, 121])
+        self.assertEqual(watches['resale-watch-weilaihai']['scanAreas'], [127, 139])
+        self.assertEqual(watches['resale-watch-xixihuafu']['scanAreas'], [116, 117])
+        self.assertFalse(collector.community_matches('协安紫郡', '近紫郡东苑', watches['resale-watch-zijundongyuan']))
+        self.assertTrue(collector.community_matches('翡翠城·梧桐郡', '', watches['resale-watch-feicuicheng4']))
+        self.assertFalse(collector.community_matches('富力西溪悦居溪区', '近西溪悦城', watches['resale-watch-xixiyueju']))
+        self.assertFalse(collector.community_matches('其他楼盘', '近宝嘉誉府', watches['resale-watch-baojiayufu']))
         self.assertFalse(any(s['id'] in ('resale-xiyatu', 'resale-zizaicheng') for s in sources))
         self.assertTrue(collector.refresh_due({'scheduleRevision': 'pages-candidates-v1'}, dt.datetime.now(dt.timezone.utc)))
 

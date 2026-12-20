@@ -49,14 +49,30 @@
   function watchCommunity(candidate, communities) {
     if (candidate.kind !== "resale") return null;
     const name = normalize(candidate.name), title = normalize(candidate.title);
-    return communities.find((c) => !(c.excludeAliases || []).some((alias) =>
-      name.includes(normalize(alias)) || title.includes(normalize(alias))) && c.aliases.some((alias) =>
-      name.includes(normalize(alias)) || title.includes(normalize(alias)))) || null;
+    return communities.find((c) => {
+      if (candidate.district && c.district !== candidate.district) return false;
+      if (c.excludeAliases?.some(alias => name.includes(alias) || title.includes(alias))) return false;
+      if (c.aliases.some(alias => name.includes(alias))) return true;
+      // A neighbouring project mentioned in an advert isn't a phase match.
+      return c.parent && name.includes(c.parent) && c.aliases.some(alias =>
+        title.includes(alias) && !/(近|旁|对面|隔壁|毗邻)$/.test(title.split(alias)[0]));
+    }) || null;
+  }
+  function buildingFloors(candidate) {
+    // "低楼层" and "住 11 楼" say nothing about the building's total height.
+    const match = String(candidate.title || "").match(/(?:总(?:楼高|高|层数|共)|共)\s*[:：]?\s*(\d{1,2})\s*层|(?:低|中|高|\d+)楼?层?\s*[／/]\s*(\d{1,2})\s*层/);
+    return Number(match?.[1] || match?.[2]) || null;
   }
   function watchTarget(candidate, community) {
-    if (!community || !candidateFits(candidate)) return null;
-    if (/(?:^|\D)[01]卫/.test(candidate.layout)) return null;
-    const rooms = Number(candidate.layout.match(/(\d+)室/)?.[1]);
+    if (!community || !candidateFits(candidate) || candidate.mixedUse) return null;
+    if (/(?:^|\D)[01一]卫/.test(candidate.layout)) return null;
+    const text = normalize(candidate.name) + normalize(candidate.title);
+    if (/联排|别墅|叠墅|跃层|复式|排屋|商住两用/.test(text)) return null;
+    const floors = buildingFloors(candidate);
+    // No list-page claim can verify private lift access.
+    if (floors && (floors > 19 || (community.floors && !community.floors.includes(floors)))) return null;
+    if (community.garden && (/高层/.test(text) || (!floors && !/洋房/.test(text)))) return null;
+    const rooms = Number(candidate.layout.match(/(\d+)\s*(?:室|居)/)?.[1]);
     return community.targets.find((t) => candidate.areas[0] >= t.areas[0] &&
       candidate.areas[1] <= t.areas[1] && t.rooms.includes(rooms)) || null;
   }
@@ -78,5 +94,5 @@
     }
     return recent(candidate.firstSeen) ? {at: candidate.firstSeen, label: "新收录", rank: 1} : null;
   }
-  return { candidateFits, watchCommunity, watchTarget, recentChange };
+  return { candidateFits, watchCommunity, watchTarget, buildingFloors, recentChange };
 });

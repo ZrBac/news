@@ -16,7 +16,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
       row("q-other","金地自在城求学里",119.2,310),
       row("q","金地自在城求学里",124.84,330),
       row("q-second","金地自在城·求学里",124.84,320),
-      row("lu","金地自在城鹭影轩",121.1,335),
+      {...row("lu","金地自在城鹭影轩",121.1,335),stale:true},
       row("zi","紫璋台公寓",125.58,320,"4室2厅2卫"),
       row("dong","紫郡东苑",139.9,350),
       row("dong2","协安紫郡东苑",139.15,330),
@@ -84,6 +84,9 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     await page.selectOption("#candidate-community","luyingxuan");
     assert.equal(await page.locator(".candidate-card").count(),1);
     assert.match(await page.locator(".candidate-card h3").innerText(), /鹭影轩/);
+    assert.match(await page.locator(".candidate-group > summary").innerText(), /上次记录.*335 万/);
+    assert.match(await page.locator(".candidate-card").innerText(), /来源未更新，上次记录于/);
+    assert.equal(await page.locator("#candidate-changes button").count(),0);
     await page.selectOption("#candidate-community","all");
     assert.match(await page.locator("#candidate-message").innerText(),/1 个来源有页面未更新/);
     assert.equal(await page.locator('[data-candidate="old-small"],[data-candidate="excluded"]').count(),0);

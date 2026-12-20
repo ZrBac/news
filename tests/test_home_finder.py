@@ -34,6 +34,14 @@ class CandidateTests(unittest.TestCase):
         self.assertFalse(due('2026-11-02T08:59:00Z'))
         self.assertTrue(due('2026-11-02T09:01:00Z'))
 
+    def test_expanded_watch_accepts_more_than_500_rows_without_removing_the_bound(self):
+        seed = json.loads((Path(__file__).resolve().parents[1] / 'news/home-candidates.json').read_text())
+        seed['items'] = [dict(seed['items'][0], id=str(n)) for n in range(650)]
+        self.assertEqual(len(collector.public_snapshot(seed)['items']), 650)
+        seed['items'] *= 2
+        with self.assertRaises(ValueError):
+            collector.public_snapshot(seed)
+
     def test_public_snapshot_never_publishes_notebook_fields(self):
         value = json.loads((Path(__file__).resolve().parents[1] / 'news/home-candidates.json').read_text())
         value.update(homes=['private'], profile={'private': True}, token='private', notebook='private')
@@ -267,6 +275,24 @@ class CandidateTests(unittest.TestCase):
         self.assertEqual(len(result['items']), 1)
         self.assertNotIn('missing', result['items'][0])
         self.assertNotIn('stale', result['items'][0])
+
+    def test_repeated_connection_failures_only_pause_the_unreachable_host(self):
+        calls = []
+        def loader(url):
+            calls.append(url)
+            if 'unreachable.example' in url:
+                raise collector.urllib.error.URLError('timeout')
+            return 'ok'
+        load = collector.bounded_loader(loader)
+        for i in range(7):
+            with self.assertRaises(OSError):
+                load('https://unreachable.example/' + str(i))
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(load('https://working.example/'), 'ok')
+        # A new collection starts with a fresh network check.
+        with self.assertRaises(collector.urllib.error.URLError):
+            collector.bounded_loader(loader)('https://unreachable.example/')
+        self.assertEqual(len(calls), 5)
 
     def test_network_retry_is_bounded_and_does_not_retry_access_denials(self):
         with patch.object(collector.urllib.request, 'urlopen', side_effect=TimeoutError()) as request:

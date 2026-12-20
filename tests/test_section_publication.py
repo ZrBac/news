@@ -26,6 +26,20 @@ class SectionPublicationTests(unittest.TestCase):
         self.raw = {'scope': 'news', 'observedAt': self.second, 'newsCheckedAt': self.second,
                     'articles': [dict(self.article)], 'sources': [{'id':'second-feed'}]}
 
+    def test_public_listing_recovery_never_replaces_a_newer_publication(self):
+        with tempfile.TemporaryDirectory() as folder, \
+             patch.object(publication, "DATA", Path(folder) / "data"), \
+             patch.object(publication, "BACKUP", Path(folder) / "cache"), \
+             patch.object(publication, "site_url", return_value="https://example.com/data"), \
+             patch.object(publication.news, "fetch", side_effect=TimeoutError()):
+            seed = dict(schema=1, updatedAt=self.second, items=[], sources=[], profile="private")
+            publication.write(Path(folder) / "home-candidates.json", seed)
+            for when, expected in [(self.first, self.second), (self.third, self.third)]:
+                publication.write(publication.BACKUP / "home-candidates.json", dict(seed, updatedAt=when))
+                restored = publication.previous("home-candidates")
+                self.assertEqual(restored["updatedAt"], expected)
+                self.assertNotIn("profile", restored)
+
     def test_daily_stages_both_sections_once_and_keeps_partial_success(self):
         for outing in ({'scope':'outings'}, ValueError('feed unavailable')):
             with self.subTest(outing=outing), tempfile.TemporaryDirectory() as folder, \

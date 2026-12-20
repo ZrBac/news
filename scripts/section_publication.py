@@ -46,7 +46,10 @@ def previous(name):
     if name == 'news':
         return restore(path, file, lambda url: news.fetch(url, 30_000_000), datetime.now(timezone.utc))[1]
     values = []
-    for get in (lambda: read(file), lambda: json.loads(news.fetch(path, 6_000_000))):
+    # A validated public seed can restore a newer sample after a runner outage.
+    # The latest timestamp wins so it can never roll back a subsequent refresh.
+    for get in (lambda: read(file), lambda: read(DATA.parent / 'home-candidates.json'),
+                lambda: json.loads(news.fetch(path, 6_000_000))):
         try:
             values.append(public_snapshot(get()))
         except (OSError, ValueError, KeyError, TypeError):

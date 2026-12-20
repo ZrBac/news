@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 import re
 import tempfile
+import threading
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -24,6 +25,7 @@ ROOT = Path(__file__).resolve().parents[1]
 REVISION = 'west-hangzhou-20261220'
 BEIJING = dt.timezone(dt.timedelta(hours=8))
 MAX_SNAPSHOT = 3_000_000
+MAX_ITEMS = 1000
 
 
 def candidate_fits(item):
@@ -52,7 +54,7 @@ def clean_address(value):
 def public_snapshot(value):
     """Allow only public listing fields; never carry notebook data into Pages."""
     if (not isinstance(value, dict) or value.get('schema') != 1
-            or not isinstance(value.get('items'), list) or len(value['items']) > 500
+            or not isinstance(value.get('items'), list) or len(value['items']) > MAX_ITEMS
             or not isinstance(value.get('sources'), list) or len(value['sources']) > 64):
         raise ValueError('Invalid candidate snapshot')
     checked = dt.datetime.fromisoformat(value['updatedAt'].replace('Z', '+00:00'))
@@ -462,7 +464,33 @@ def observe(item, old, checked):
     return item
 
 
+def bounded_loader(loader):
+    """Skip the rest of an unreachable host after three failed page loads."""
+    failures = {}
+    lock = threading.Lock()
+
+    def load(url):
+        host = urllib.parse.urlsplit(url).hostname
+        with lock:
+            if failures.get(host, 0) >= 3:
+                raise ConnectionError('Host temporarily unavailable')
+        try:
+            html = loader(url)
+        except urllib.error.HTTPError:
+            # An HTTP response is not a connection failure.
+            raise
+        except (TimeoutError, urllib.error.URLError, ConnectionError):
+            with lock:
+                failures[host] = failures.get(host, 0) + 1
+            raise
+        with lock:
+            failures[host] = 0
+        return html
+    return load
+
+
 def collect(previous=None, loader=fetch):
+    loader = bounded_loader(loader)
     previous = previous or {}
     old_items = {x['id']: x for x in previous.get('items', [])}
     old_sources = {x['id']: x for x in previous.get('sources', [])}
@@ -495,12 +523,18 @@ def collect(previous=None, loader=fetch):
             continue
         outcome = outcomes.get(item['source'])
         # Retiring a watch must not leave its rows marked stale forever.
-        if not outcome and item['source'].startswith('resale-watch-'):
+        if not outcome and item['source'].startswith('resale-'):
             continue
         read_ok = bool(outcome and outcome[2])
         # An unseen row may have moved onto a failed page. Never infer absence
         # from an incomplete source scan or refresh the old observation date.
-        retained.append(dict(item, **({'missing': True} if read_ok else {'stale': True})))
+        row = dict(item)
+        if read_ok:
+            row.pop('stale', None)
+            row['missing'] = True
+        else:
+            row['stale'] = True
+        retained.append(row)
     items.extend(sorted(retained, key=lambda x: x.get('checkedAt', ''), reverse=True))
 
     # A second platform marks 云耀住宅售罄; keep conflicting availability visible.
@@ -527,8 +561,8 @@ def collect(previous=None, loader=fetch):
     # Keep named observations ahead of broad district samples at the snapshot cap.
     items.sort(key=lambda x: (bool(x.get('missing') or x.get('stale')),
                               not x['source'].startswith('resale-watch-')))
-    return {'schema': 1, 'updatedAt': checked, 'sources': checks, 'items': items[:500],
-            'coverage': '主选和补充小区按目标面积每天各查住宅列表前 30 条，采集时不限总价。另查西湖、余杭、上城新房各最多 3 页、部分板块 300–350 万住宅及西溪悦城。按房源编号去重，可能仍有重复或遗漏。',
+    return {'schema': 1, 'updatedAt': checked, 'sources': checks, 'items': items[:MAX_ITEMS],
+            'coverage': '主选和补充小区按目标面积每天各查住宅列表前 30 条，采集时不限总价。另查西湖、余杭、上城新房各最多 3 页、部分板块 300–350 万住宅及西溪悦城。按房源编号去重，最多保留 1000 条，可能仍有重复或遗漏。',
             'notice': '每天北京时间 09:12 开始检查。页面报价不等于成交价或可售承诺，税费、车位和装修另核实。'}
 
 

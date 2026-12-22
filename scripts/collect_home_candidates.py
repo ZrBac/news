@@ -62,8 +62,8 @@ def public_snapshot(value):
         raise ValueError('Candidate timestamp must include timezone')
     result = {k: value[k] for k in ('schema', 'updatedAt', 'scheduleRevision', 'coverage', 'notice') if k in value}
     fields = ('id', 'kind', 'name', 'district', 'region', 'address', 'url', 'unitPrice', 'total',
-              'priceBasis', 'areas', 'layout', 'status', 'source', 'sourcePage', 'mixedUse',
-              'title', 'orientation', 'opening', 'delivery', 'checkedAt', 'firstSeen', 'missing', 'stale')
+              'priceBasis', 'firstTotal', 'areas', 'layout', 'status', 'source', 'sourcePage', 'mixedUse',
+              'title', 'orientation', 'buildingFloors', 'fitment', 'floorBand', 'detailAt', 'detailAttempt', 'opening', 'delivery', 'checkedAt', 'firstSeen', 'missing', 'stale')
     result['items'] = []
     for item in value['items']:
         if not candidate_fits(item):
@@ -455,6 +455,9 @@ def observe(item, old, checked):
     item['checkedAt'] = checked
     item['firstSeen'] = old.get('firstSeen', checked)
     history = list(old.get('history', []))
+    if item.get('priceBasis') == 'listing':
+        initial = next((h['changes']['total']['from'] for h in history if h.get('changes', {}).get('total')), None)
+        item['firstTotal'] = old.get('firstTotal') or initial or old.get('total') or item['total']
     fields = ('unitPrice', 'total', 'status', 'opening', 'delivery')
     changes = {key: {'from': old.get(key), 'to': item.get(key)} for key in fields
                if old and old.get(key) != item.get(key) and (key not in ('opening', 'delivery') or key in item)}
@@ -462,6 +465,62 @@ def observe(item, old, checked):
         history.append({'at': checked, 'changes': changes})
     item['history'] = history[-30:]
     return item
+
+
+def resale_facts(html, item):
+    """Read only the advertised unit, never the similar properties below it."""
+    def prop(name):
+        match = re.search(r'\bpageConfig\.' + name + r"""\s*=\s*['"]?([^;'"\r\n]+)""", html)
+        return match[1].strip() if match else ''
+    key = 'groupid' if item['id'].startswith('resale-8_') else 'houseid'
+    if (prop(key) != item['id'].split('_')[-1] or prop('district') != item['district']
+            or prop('purpose') != '住宅' or positive(prop('buildingarea')) != item['areas'][0]
+            or positive(prop('totalprice')) != item['total']):
+        return {}
+    header = re.search(r'<ul[^>]*\bfy-info-list\b[^>]*>(.*?)</ul>', html, re.S)
+    if not header:
+        return {}
+    layout = re.search(r'(\d室\d厅[1-9]卫)\s*户型', Tree(header[1]).root.text())
+    if layout and not layout[1].startswith(item['layout'][:4]):
+        return {}
+    facts = {}
+    if prop('fitment') in ('精装','精装修','简装','简装修','豪华装修','毛坯','中装修','中等装修','豪装'):
+        facts['fitment'] = prop('fitment')
+    if layout:
+        facts['layout'] = layout[1]
+    if re.fullmatch(r'[1-9]\d?', prop('totalfloor')):
+        facts['buildingFloors'] = int(prop('totalfloor'))
+    if re.fullmatch(r'(?:低|中|高)楼?层|\d{1,2}层', prop('floor')):
+        facts['floorBand'] = prop('floor')
+    area = re.search(r'<span[^>]*>\s*小区\s*</span>\s*<p[^>]*>[^<]*[（(]' +
+                     re.escape(item['district']) + r'-([\u4e00-\u9fff]{2,12})[）)]', html)
+    if area:
+        facts['region'] = area[1]
+    return facts
+
+
+def enrich(items, loader, limit=18):
+    watch = json.loads((ROOT / 'news/home-watchlist.json').read_text())
+    groups = {'resale-watch-' + c['id']: c for c in watch['communities']}
+    def priority(x):
+        c = groups[x['source']]
+        target = any(t['areas'][0] <= x['areas'][0] <= t['areas'][1] and
+                     int(x['layout'][0]) in t['rooms'] for t in c['targets'])
+        return (not target, c['tier'] != 'primary', x['total'] > watch['defaultBudget'],
+                x.get('detailAttempt', ''), c.get('order', 100), x['total'])
+    cutoff = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=14)).isoformat()
+    pending = sorted((x for x in items if x['source'] in groups and not x.get('stale') and
+                      not x.get('missing') and x.get('detailAt', '') < cutoff and
+                      re.fullmatch(r'https://m\.fang\.com/esf/hz/\d+_\d+\.html', x['url'])), key=priority)
+    for item in pending[:limit]:
+        item['detailAttempt'] = stamp()
+        try:
+            info = resale_facts(loader(item['url']), item)
+            if info:
+                item.update(info, detailAt=stamp())
+        except (OSError, ValueError):
+            # A host outage must not invalidate a successful list or create a retry storm.
+            break
 
 
 def bounded_loader(loader):
@@ -489,7 +548,7 @@ def bounded_loader(loader):
     return load
 
 
-def collect(previous=None, loader=fetch):
+def collect(previous=None, loader=fetch, failed_only=False):
     loader = bounded_loader(loader)
     previous = previous or {}
     old_items = {x['id']: x for x in previous.get('items', [])}
@@ -497,8 +556,17 @@ def collect(previous=None, loader=fetch):
     checked = stamp()
     fresh, checks, outcomes = {}, [], {}
 
+    configs = sorted(sources(), key=lambda s: not s['id'].startswith('resale-watch-'))
+    if failed_only:
+        # Do not re-read successful sources or age their rows during recovery.
+        for cfg in configs:
+            prior = old_sources.get(cfg['id'], {})
+            if prior.get('ok'):
+                checks.append(prior)
+                outcomes[cfg['id']] = None
+        configs = [cfg for cfg in configs if cfg['id'] not in outcomes]
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
-        for config, found, pages in pool.map(lambda c: read_source(c, loader), sources()):
+        for config, found, pages in pool.map(lambda c: read_source(c, loader), configs):
             success = all(p['ok'] for p in pages)
             old_check = old_sources.get(config['id'], {})
             old_pages = {p['url']: p for p in old_check.get('pages', [])}
@@ -512,7 +580,20 @@ def collect(previous=None, loader=fetch):
                 check['error'] = '部分页面未更新，保留其上次结果' if check['partial'] else '本次读取失败，保留上次结果'
             # Deduplicate across pages and overlapping sources before marking absences.
             for item in found:
-                fresh[item['id']] = observe(item, old_items.get(item['id'], {}), checked)
+                if item['id'] in fresh:
+                    if not fresh[item['id']].get('region'):
+                        fresh[item['id']]['region'] = item.get('region', '')
+                    continue
+                old = old_items.get(item['id'], {})
+                if (old.get('detailAt') and old.get('areas') == item.get('areas') and
+                        old.get('name') == item['name'] and old.get('total') == item.get('total') and
+                        old.get('layout', '').startswith(item['layout'])):
+                    for key in ('buildingFloors', 'fitment', 'floorBand', 'layout', 'detailAt', 'region'):
+                        if old.get(key):
+                            item[key] = old[key]
+                if old.get('detailAttempt'):
+                    item['detailAttempt'] = old['detailAttempt']
+                fresh[item['id']] = observe(item, old, checked)
             outcomes[config['id']] = (config, pages, success)
             checks.append(check)
 
@@ -520,6 +601,9 @@ def collect(previous=None, loader=fetch):
     retained = []
     for item in old_items.values():
         if item['id'] in fresh:
+            continue
+        if failed_only and old_sources.get(item['source'], {}).get('ok'):
+            retained.append(item)
             continue
         outcome = outcomes.get(item['source'])
         # Retiring a watch must not leave its rows marked stale forever.
@@ -539,7 +623,11 @@ def collect(previous=None, loader=fetch):
 
     # A second platform marks 云耀住宅售罄; keep conflicting availability visible.
     yunyao = next((x for x in items if x['id'] == 'new-2010201182'), None)
-    if yunyao:
+    if yunyao and failed_only and old_sources.get('yunyao-check', {}).get('ok'):
+        checks.append(old_sources['yunyao-check'])
+        if old_items.get(yunyao['id'], {}).get('crossCheck'):
+            yunyao['crossCheck'] = old_items[yunyao['id']]['crossCheck']
+    elif yunyao:
         url = 'https://hz.cdgoufangtong.com/building/13053?category=hot'
         check = {'id': 'yunyao-check', 'name': '购房通 · 云耀状态核对', 'url': url, 'attemptedAt': checked, 'ok': False}
         try:
@@ -558,6 +646,8 @@ def collect(previous=None, loader=fetch):
     # Keep a bounded history of items that fell off the sampled pages.
     cutoff = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=30)).isoformat()
     items = [x for x in items if candidate_fits(x) and (not x.get('missing') or x['checkedAt'] >= cutoff)]
+    if not failed_only:
+        enrich(items, loader)
     # Keep named observations ahead of broad district samples at the snapshot cap.
     items.sort(key=lambda x: (bool(x.get('missing') or x.get('stale')),
                               not x['source'].startswith('resale-watch-')))
@@ -585,6 +675,7 @@ def main():
     parser.add_argument('--previous-url')
     parser.add_argument('--seed', type=Path, default=ROOT / 'news/home-candidates.json')
     parser.add_argument('--force', action='store_true')
+    parser.add_argument('--failed-only', action='store_true')
     args = parser.parse_args()
     path = Path(args.output)
     previous = read_previous(path, args.previous_url, args.seed)
@@ -592,9 +683,12 @@ def main():
         write_atomic(path, previous)
         print(json.dumps({'items': len(previous['items']), 'collection': 'not-due', 'checkedAt': previous['updatedAt']}))
         return
-    result = public_snapshot(collect(previous))
+    result = public_snapshot(collect(previous, failed_only=args.failed_only))
     result['scheduleRevision'] = REVISION
     write_atomic(path, result)
+    watches = [s for s in result['sources'] if s['id'].startswith('resale-watch-')]
+    if any(not s['ok'] for s in watches):
+        print(f"::warning::Community checks succeeded for {sum(s['ok'] for s in watches)}/{len(watches)}. Prior observations keep their dates.")
     print(json.dumps({'items': len(result['items']), 'successfulSources': sum(s['ok'] for s in result['sources'])}))
     # A source outage must not prevent other news sections from publishing.
     if not any(s['ok'] or s.get('partial') for s in result['sources']):

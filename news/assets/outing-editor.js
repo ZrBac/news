@@ -93,6 +93,7 @@
       fresh(trip?.weather?.updatedAt,48,now), rows.filter(p => p && typeof p === 'object')
         .map(p => [sessionAvailable(p, now), window.OutingLibrary.newlyAdded(p, now), campingEligible(p, now), bookingEligible(p, now), p.discovery ? fresh(p.verifiedAt,48,now) : !p.dynamic || fresh(p.verifiedAt,7*24,now)])]);
   }
+  let onlyNew = false;
   let lastRender, clockState, visiblePicks = new Map();
   function render(data, state, formatTime) {
     lastRender = [data, state, formatTime];
@@ -156,7 +157,10 @@
       if (!used.has(kind(p))) { combined.push(p); used.add(kind(p)); }
     }
     for (const p of ranked) if (!combined.includes(p)) combined.push(p);
-    const suggestions=combined.slice(0,12);
+    const isNew = p => p.discovery || window.OutingLibrary.newlyAdded(p, now);
+    const freshPicks = combined.filter(isNew);
+    const canFilter = freshPicks.length && freshPicks.length < combined.length;
+    const suggestions = (onlyNew && canFilter ? freshPicks : combined).slice(0,12);
     visiblePicks = new Map(candidates.map(p => [p.id, p]));
     panel.hidden = false;
     const updated = esc(formatTime(trip.updatedAt));
@@ -178,17 +182,17 @@
         .find(text => typeof text === "string" && text.trim() && !/^(?:周[六日]|当天|当日)?降水概率/.test(text));
       const lead = description || (primary ? "具体场次见主办方公告。" : "开放时间与路线见地点资料。");
       const map = url(p.mapUrl) || (p.area ? "https://uri.amap.com/search?city=杭州&keyword=" + encodeURIComponent(p.area) : "");
-      return `<li data-trip-key="${esc(key)}" data-outing-id="${esc(p.id)}"${index > 3 ? ` data-trip-extra${moreOpen ? "" : " hidden"}` : ""}>
+      return `<li data-trip-key="${esc(key)}" data-outing-id="${esc(p.id)}"${index >= 3 ? ` data-trip-extra${moreOpen ? "" : " hidden"}` : ""}>
         <p class="trip-kind">${primary?"限时活动":window.OutingLibrary.newlyAdded(p, now)?"新收录":"常设去处"} · ${esc({indoor:"室内",outdoor:"室外",mixed:"含室外区域",unknown:"场地待确认"}[p.setting] || "场地待确认")}${p.weatherMode === "rain-break" ? " · 雨停可去" : ""}</p>
         <h3>${esc(p.name)}</h3><p class="trip-reason">${esc(lead.slice(0,110))}</p>
-        <p class="trip-location">${esc(p.day.slice(5).replace('-','/'))}${p.sessionTime ? " " + esc(p.sessionTime) : ""} · ${esc(p.area || region.name)}</p>
+        <p class="trip-location">${esc(p.day.slice(5).replace('-','/'))}${p.sessionTime ? " " + esc(p.sessionTime) : ""}${p.area && p.name.includes(p.area) ? "" : " · "+esc(p.area || region.name)}</p>
         <div class="trip-actions"><details class="trip-details"${expanded.has(key) ? " open" : ""}><summary>详情</summary>
           <p class="trip-weather">${esc(region.name)} · ${esc(p.day.slice(5))} ${esc(weatherNames[w.code] || "天气预报")} ${esc(Math.round(w.low))}—${esc(Math.round(w.high))}℃ · 降水概率 ${esc(w.rainProbability)}%</p>
           <p class="trip-note">预报获取于 ${esc(formatTime(trip.weather.updatedAt))}</p>
           ${p.selection !== "rules" && p.reason !== lead ? `<p><strong>为什么推荐：</strong>${esc(p.reason)}</p>` : ""}
 
           ${primary && p.settingEvidence ? `<p><strong>场地依据：</strong>${esc(p.settingEvidence)}</p>` : ""}
-          ${primary ? `<p><strong>活动日期：</strong>${esc(p.start)}—${esc(p.end)}</p><p><strong>地点：</strong>${esc(p.area || "详细地点待确认")}</p>
+          ${primary ? `<p><strong>活动日期：</strong>${esc(p.start)}—${esc(p.end)}</p>${p.area ? "" : "<p>详细地点待确认</p>"}
           <p><strong>费用：</strong>${esc(cost || "来源未公布，需确认两人总价")}${cost ? "（原文口径，两人总价以报名页为准）" : ""}</p>
           <p><strong>预约：</strong>${esc(booking || "是否需预约及余位待确认")}</p>` : `<p class="trip-note">常设地点 · 周末开放与余位待确认。${validDate(p.addedAt) ? " 收录于 " + esc(formatTime(p.addedAt)) + "。" : ""}</p>`}
           ${newsLinks.map(n => `<p class="trip-news"><a href="${esc(url(n.url))}" target="_blank" rel="noopener noreferrer">${esc(n.title)} ↗</a><span>报道 ${esc(formatTime(n.publishedAt))}</span></p>`).join("")}
@@ -203,8 +207,9 @@
     }).join("");
     panel.innerHTML = `${heading}
       <p class="trip-note">${suggestions.length} 个选择 · ${suggestions.filter(p=>p.discovery).length} 个限时活动 · ${updated} 核对${stale?' · 本轮暂未更新完成':''}</p>
+      ${canFilter ? `<button class="text-button" data-trip-new aria-pressed="${onlyNew}">${onlyNew ? "看全部选择" : "只看限时和新收录"}</button>` : ""}
       ${suggestions.length?`<ul class="trip-list trip-discoveries">${cards(suggestions)}</ul>`:'<p class="trip-empty">暂未核实到符合建议、日期和天气条件的安排，可以调整建议或自己找地方。</p>'}
-      ${suggestions.length>4?`<button class="text-button" data-trip-more aria-expanded="${moreOpen}">${moreOpen?'收起':`再看 ${suggestions.length-4} 个选择`}</button>`:''}`;
+      ${suggestions.length>3?`<button class="text-button" data-trip-more aria-expanded="${moreOpen}">${moreOpen?'收起':`再看 ${suggestions.length-3} 个选择`}</button>`:''}`;
     window.OutingProfile?.sync(false);
   }
   document.addEventListener("submit", event => {
@@ -225,6 +230,12 @@
     if(visited) {const r=window.OutingProfile.snapshot().records.find(r=>r.id===visited.dataset.recordVisited);if(r)window.OutingProfile.mark({...r,name:r.title},'visited');return;}
     const remove = event.target.closest("[data-outing-remove]");
     if (remove) { window.OutingProfile?.update({action:"remove",id:remove.dataset.outingRemove}); return; }
+    if (event.target.closest("[data-trip-new]") && lastRender) {
+      onlyNew = !onlyNew;
+      render(...lastRender);
+      document.querySelector("[data-trip-new]")?.focus({preventScroll:true});
+      return;
+    }
     const more = event.target.closest("[data-trip-more]");
     if (more) {
       const expanded = more.getAttribute("aria-expanded") === "true";

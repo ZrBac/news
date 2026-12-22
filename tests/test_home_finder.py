@@ -12,6 +12,33 @@ import collect_home_candidates as collector
 
 
 class CandidateTests(unittest.TestCase):
+    def test_detail_must_match_the_advertised_unit(self):
+        html = """
+          pageConfig.houseid='12'; pageConfig.groupid='34'; pageConfig.district='西湖';
+          pageConfig.purpose='住宅'; pageConfig.buildingarea='125.1'; pageConfig.totalprice='350';
+          pageConfig.totalfloor='16'; pageConfig.floor='中楼层'; pageConfig.fitment='简装';
+          <ul class="fy-info-list"><li>3室2厅2卫 户型</li></ul>
+          <p>其他推荐 4室2厅1卫 户型</p>"""
+        unit = dict(id='resale-8_34', district='西湖', areas=[125.1,125.1], total=350, layout='3室2厅')
+        for key in ['resale-8_34','resale-3_12']:
+            info = collector.resale_facts(html, dict(unit, id=key))
+            self.assertEqual((info['layout'], info['buildingFloors']), ('3室2厅2卫', 16))
+        for change in [dict(id='resale-8_12'), dict(total=355), dict(district='余杭'), dict(layout='4室2厅')]:
+            self.assertFalse(collector.resale_facts(html, {**unit, **change}))
+
+    def test_recovery_preserves_successful_source_and_observation_clock(self):
+        original = json.loads((Path(__file__).resolve().parents[1] / 'news/home-candidates.json').read_text())
+        configs = collector.sources()[:2]
+        prior = dict(sources=[{**configs[0], 'ok':True}, {**configs[1], 'ok':False}],
+                     items=[dict(original['items'][0], source=configs[0]['id'])])
+        def check(config, loader):
+            self.assertEqual(config['id'], configs[1]['id'])
+            return config, [], [{'ok':False, 'url':config['url']}]
+        with patch.object(collector,'sources',return_value=configs), patch.object(collector,'read_source',side_effect=check) as fetch:
+            result = collector.collect(prior, failed_only=True)
+        fetch.assert_called_once()
+        self.assertEqual(result['items'], prior['items'])
+
     def test_publisher_address_placeholders_are_removed_from_saved_snapshots(self):
         seed = json.loads((Path(__file__).resolve().parents[1] / 'news/home-candidates.json').read_text())
         for address, expected in [('[undefined]余杭闲富中路', '余杭闲富中路'),

@@ -96,7 +96,7 @@
     if (secureLink)
       secureLink.hidden = !["insecure", "unavailable"].includes(reason);
     if (offlineHint)
-      offlineHint.textContent = isInstalled()
+      offlineHint.textContent = reason === "ready" ? "" : isInstalled()
         ? "请在这个桌面入口完成准备，再断网使用。"
         : "iPhone 添加到主屏幕后，请从桌面图标联网打开一次，再准备离线使用。";
   }

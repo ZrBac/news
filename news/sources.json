@@ -124,10 +124,10 @@
     "color": "#4b657c"
   },
   {
-    "id": "geekpark",
-    "name": "极客公园",
-    "url": "https://www.geekpark.net/rss",
-    "home": "https://www.geekpark.net/",
+    "id": "tmtpost",
+    "name": "钛媒体",
+    "url": "https://www.tmtpost.com/rss.xml",
+    "home": "https://www.tmtpost.com/",
     "category": "tech",
     "color": "#4b657c"
   },

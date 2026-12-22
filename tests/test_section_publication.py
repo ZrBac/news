@@ -14,6 +14,22 @@ from section_publication import merge
 
 
 class SectionPublicationTests(unittest.TestCase):
+    def test_listing_recovery_only_for_failed_morning_round(self):
+        from datetime import datetime, timezone
+        observe = lambda h: datetime(2026, 12, 22, h, tzinfo=timezone.utc)
+        packet = {'updatedAt': observe(1).isoformat(), 'sources':[{'ok':False}]}
+        with patch.object(publication, 'previous', return_value=packet), patch.object(publication, 'command') as run, \
+                patch.object(publication,'write'), patch.object(publication,'read',return_value=packet), \
+                patch.object(publication,'public_snapshot',return_value=packet):
+            result = {}
+            publication.recover_listings(observe(4),result)
+            self.assertFalse(result)
+            publication.recover_listings(observe(7),result)
+            self.assertEqual(result['homes'],packet)
+            packet['updatedAt'] = observe(7).isoformat()
+            publication.recover_listings(observe(7),{})
+            run.assert_called_once_with('collect_home_candidates','--force','--failed-only')
+
     def setUp(self):
         self.first = '2026-11-30T01:00:00Z'
         self.second = '2026-11-30T02:00:00Z'

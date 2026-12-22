@@ -1,6 +1,17 @@
 {
   "records": [
     {
+      "kind": "resale",
+      "price": 22700,
+      "periodStart": "2026-11-01",
+      "periodEnd": "2026-11-30",
+      "publishedAt": "2026-12-04",
+      "scope": "杭州市区二手住宅（含富阳、临安）",
+      "metric": "成交均价",
+      "source": "杭州贝壳研究院数据·杭州网报道",
+      "url": "https://hznews.hangzhou.com.cn/jingji/content/2026-12/04/content_9380878.htm"
+    },
+    {
       "kind": "new",
       "price": 36799,
       "periodStart": "2026-10-19",

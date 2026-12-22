@@ -148,8 +148,103 @@
       ${samples(c)}
     </div>`;
   }
+  const prefsKey = "home-filters-v2", comparisons = new Set();
+  const filters = ["community","scope","kind","area","region","rooms","confirmed"];
+  const choice = id => $("#candidate-" + id);
+  let saved = {}, restoreRegion = "", budgetTimer, renderedScope;
+  try { saved = JSON.parse(localStorage.getItem(prefsKey)) || {}; } catch {}
+  function remember() {
+    const values = {budget:lastBudget, listed:choice("listed").checked};
+    for (const key of filters) values[key] = choice(key).value;
+    try { localStorage.setItem(prefsKey, JSON.stringify(values)); } catch {}
+  }
+  const confirmed = c => !!H.buildingFloors(c) && /[2-9]卫/.test(c.layout);
+  function reason(c) {
+    if (c.stale || unavailable(c)) return "";
+    if (H.recentChange(c)?.rank === 0) return "近 7 天降价";
+    if (goals.has(c.id) && c.total <= goals.get(c.id)) return "已到本机目标价";
+    const latest = H.comparable(c, community(c))[0];
+    if (latest && c.total <= latest.total) return "挂牌不高于相近户型最近样本 · "+latest.date+" · "+latest.total+" 万";
+    if (confirmed(c) && !latest) return "总高和卫数符合，暂无相近成交价";
+    return "";
+  }
+  const unit = c => c.total && c.areas[0] ? Math.round(c.total*10000/c.areas[0]).toLocaleString("zh-CN") + " 元/㎡" : "待核";
+  const floor = c => [c.floorBand,H.buildingFloors(c) ? "共"+H.buildingFloors(c)+"层" : "总高待核"].filter(Boolean).join(" / ");
+  const sampleText = c => H.comparable(c,community(c)).slice(0,2).map(s=>s.date+" · "+s.area+"㎡ · "+s.total+" 万").join("；") || "暂无同房间数、面积相差 2㎡ 内的样本";
+  const targetKey = "news-home-goals-v1", goals = new Map();
+  try {
+    const stored = JSON.parse(localStorage.getItem(targetKey));
+    if (Array.isArray(stored)) for (const [id,price] of stored) {
+      if (typeof id === "string" && Number.isFinite(price) && price>0 && price<=100000) goals.set(id,price);
+    }
+  } catch {}
+  function goalLabel(c) {
+    if (!goals.has(c.id)) return "未填写";
+    const price = goals.get(c.id), delta = number(c.total-price);
+    return price+" 万 · "+(delta>0 ? "挂牌高 "+delta+" 万" : delta<0 ? "挂牌低 "+(-delta)+" 万" : "与挂牌相同");
+  }
+  $("#home-discover").addEventListener("change", e => {
+    const id = e.target.dataset.goal;
+    if (!id) return;
+    const item = feed.items.find(c=>c.id===id);
+    if (!item) return;
+    const status = e.target.closest("label").nextElementSibling;
+    if (!e.target.validity.valid) { status.textContent="请输入有效金额"; return; }
+    if (!e.target.value) goals.delete(id);
+    else goals.set(id,e.target.valueAsNumber);
+    try {
+      localStorage.setItem(targetKey,JSON.stringify([...goals]));
+      status.textContent = goalLabel(item);
+    } catch { status.textContent = "仅在本次打开时保留"; }
+    updateCompare();
+  });
+  function updateCompare() {
+    const box = choice("compare"), rows = feed.items.filter(c => comparisons.has(c.id));
+    for (const id of comparisons) if (!rows.some(c=>c.id===id)) comparisons.delete(id);
+    for (const button of document.querySelectorAll("[data-compare]")) {
+      const chosen = comparisons.has(button.dataset.compare);
+      button.setAttribute("aria-pressed", String(chosen));
+      button.disabled = !chosen && rows.length >= 3;
+      button.textContent = chosen ? "移出对比" : "加入对比";
+    }
+    box.hidden = !rows.length;
+    if (!rows.length) { box.innerHTML = ""; return; }
+    const cells = [["小区",c=>community(c)?.name || c.name],["挂牌",c=>c.total+" 万"+(c.stale?"（旧）":"")],
+      ["单价",unit],["面积",area],["户型",c=>c.layout],["楼层",floor],["装修",c=>c.fitment || "待核"],
+      ["首次挂牌记录",c=>H.priceTrace(c).start+" 万"],["我的目标",goalLabel],["相近成交线索",sampleText],["收录时间",c=>date(c.firstSeen)]];
+    const open = box.querySelector("details[open]") ? " open" : "";
+    box.innerHTML = `<details${open}><summary>房源对比 · ${rows.length}/3</summary><div class="compare-scroll"><table><tbody>${cells.map(([k,fn])=>
+      `<tr><th scope="row">${k}</th>${rows.map(c=>`<td>${esc(fn(c))}</td>`).join("")}</tr>`).join("")}
+      <tr><th>操作</th>${rows.map(c=>`<td><a target="_blank" rel="noopener noreferrer" href="${esc(url(c.url))}">原文 ↗</a> <button class="text-button" data-remove="${esc(c.id)}">移除</button></td>`).join("")}</tr></tbody></table></div></details>`;
+  }
+  $("#home-discover").addEventListener("click", e => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    const id = b.dataset.compare || b.dataset.remove;
+    if (id) {
+      if (comparisons.has(id)) comparisons.delete(id);
+      else if (comparisons.size < 3) comparisons.add(id);
+      updateCompare();
+    }
+    if (b.dataset.focus) {
+      choice("community").value = b.dataset.focus;
+      choice("community").dispatchEvent(new Event("change"));
+    }
+  });
+  if ($("#housing-market-panel")) $("#open-market").onclick = e => {
+    e.preventDefault();
+    const market = $("#housing-market-panel");
+    market.open = true;
+    market.scrollIntoView({block:"start"});
+  };
+  function trace(c) {
+    const t = H.priceTrace(c);
+    if (!t) return "";
+    const delta = t.drop ? ` · 累计${t.drop > 0 ? "降" : "涨"} ${Math.abs(t.drop)} 万` : "";
+    return `<p class="home-muted">首次收录 ${esc(t.start)} 万${delta} · 已观察 ${t.days} 天</p>`;
+  }
   const inScope = (c, focus) => focus === "watched" || c.id === focus ||
-      (focus === "priority" && c.tier === "primary") || (focus === "comparison" && c.tier === "comparison");
+      (["priority","worth"].includes(focus) && c.tier === "primary") || (focus === "comparison" && c.tier === "comparison");
   const excluded = watch.otherProjects.filter(c => c.status === "明确排除");
   function heightLabel(floors) {
     if (!floors) return "总高待核";
@@ -165,6 +260,7 @@
       district = $("#candidate-area").value,
       focus = $("#candidate-community").value;
     renderedBudget = p.budgetMax;
+    renderedScope = scope;
     const budgetInput = $("#candidate-budget");
     const unrestricted = scope === "all" || scope === "verify";
     if (budgetInput.valueAsNumber > 0) lastBudget = budgetInput.valueAsNumber;
@@ -172,7 +268,8 @@
     else if (!budgetInput.value) budgetInput.value = lastBudget;
     budgetInput.placeholder = unrestricted ? "不限" : String(watch.defaultBudget);
     const regionSelect = $("#candidate-region"),
-      selectedRegion = regionSelect.value;
+      selectedRegion = restoreRegion || regionSelect.value;
+    if (feed.updatedAt) restoreRegion = "";
     const regions = [
       ...new Set(
         feed.items
@@ -189,15 +286,28 @@
     regionSelect.value = regions.includes(selectedRegion) ? selectedRegion : "";
     const region = regionSelect.value;
     const watched = watch.communities.filter(c => inScope(c, focus) && (!district || c.district === district));
+    const rooms = choice("rooms").value, known = choice("confirmed").value;
     const all = feed.items.filter(c => {
       if ((kind && c.kind !== kind) || (district && c.district !== district) || (region && c.region !== region)) return false;
+      if (rooms && !c.layout.startsWith(rooms+"室")) return false;
+      if (known && (!confirmed(c) || H.buildingFloors(c) > 19)) return false;
+      if (focus === "worth" && (!c.total || !reason(c))) return false;
       if (focus === "all") return !excluded.some(project => c.name.includes(project.name));
       const group = community(c);
       return group && watched.includes(group) && H.watchTarget(c, group);
     });
-    const items = all.filter(c => scope === "all" ? focus === "all" || !c.missing : category(c, p) === scope);
+    const filtered = all.filter(c => scope === "all" ? focus === "all" || !c.missing : category(c, p) === scope);
+    const byKey = new Map(), items = [], duplicates = new Map();
+    for (const c of filtered) {
+      const key = H.listingKey(c), first = byKey.get(key);
+      if (first) {
+        duplicates.get(first.id).push(c);
+      } else {
+        items.push(c); byKey.set(key,c); duplicates.set(c.id,[]);
+      }
+    }
     const rank = c => (unavailable(c) || c.stale ? 1000 : 0) +
-      (target(c) ? 0 : community(c) ? 10 : c.kind === "new" ? 100 : 110);
+      (target(c) ? H.recentChange(c)?.rank === 0 ? 0 : confirmed(c) ? 1 : 2 : community(c) ? 10 : c.kind === "new" ? 100 : 110);
     items.sort((a,b) => rank(a) - rank(b) || (amount(a) || Infinity) - (amount(b) || Infinity));
     const groups = new Map(), groupFor = new Map();
     function addGroup(key, group, name) {
@@ -206,7 +316,7 @@
       return groups.get(key);
     }
     $("#candidate-listed-label").hidden = focus === "all" || !!region || kind === "new";
-    if (!$("#candidate-listed-label").hidden && !$("#candidate-listed").checked)
+    if (focus !== "worth" && !$("#candidate-listed-label").hidden && !$("#candidate-listed").checked)
       for (const group of watched) addGroup(group.id, group);
     for (const c of items) {
       const group = community(c);
@@ -215,6 +325,10 @@
       groupFor.set(c.id, key);
     }
     const ordered = [...groups.values()].sort((a,b) => a.order - b.order);
+    for (const b of document.querySelectorAll("#home-views button")) b.setAttribute("aria-pressed",String(focus === b.dataset.focus));
+    $("#candidate-requirements").textContent = focus === "worth" ?
+      "主选中近 7 天降价、达到目标价、挂牌不高于最近相近样本，或无样本但总高和卫数符合的房源" :
+      "110㎡起 · 至少三室 · 目标两卫及以上 · 总高 19 层以内";
     const changes = new Map(items.map(c => [c.id, !unavailable(c) && H.recentChange(c)]));
     const recent = items.filter(c => changes.get(c.id)).sort((a, b) =>
       changes.get(a.id).rank - changes.get(b.id).rank ||
@@ -227,13 +341,16 @@
     for (const c of watched) relevantSources.add("resale-watch-" + c.id);
     const failures = feed.sources.filter((s) => !s.ok && (focus === "all" || relevantSources.has(s.id))).length;
     const previousCount = items.filter(c => c.stale).length;
-    if (feed.updatedAt) $("#candidate-message").textContent =
-      `${origin}挂牌检查 ${date(feed.updatedAt)}${failures ? ` · ${failures} 个来源有页面未更新，保留上次结果` : ""}` +
-      (previousCount ? ` · ${previousCount} 条为上次记录` : "") +
-      (focus === "all" ? "" : ` · 清单 ${watch.updatedAt} 整理`);
+    const lastGood = items.map(c => c.checkedAt).filter(Boolean).sort().pop();
+    const label = previousCount && previousCount === items.length ?
+      "上次记录 " + date(lastGood) : "房源检查 " + date(lastGood || feed.updatedAt);
+    if (feed.updatedAt) choice("message").textContent = origin + (previousCount && previousCount === items.length ?
+      `本次未更新，显示 ${date(lastGood)} 的记录。近 7 天变化暂不统计。` :
+      `${$("#housing-listings") ? "" : label}${failures ? ` ${failures} 个来源有页面未更新${previousCount ? "，含 " + previousCount + " 条上次记录" : ""}` : ""}`) +
+      (filtered.length > items.length ? ` 已折叠 ${filtered.length-items.length} 条疑似重复挂牌。` : "");
     const listings = $("#housing-listings");
     if (listings && feed.updatedAt) {
-      listings.dataset.checkedLabel = "房源检查 " + date(feed.updatedAt);
+      listings.dataset.checkedLabel = label;
       if (location.hash.startsWith("#housing")) $("#result-count").textContent = listings.dataset.checkedLabel;
     }
     const list = $("#candidate-list");
@@ -276,9 +393,22 @@
           : "";
       const map = `https://uri.amap.com/search?keyword=${encodeURIComponent("杭州 " + c.name)}&city=杭州&view=map`;
       const matchNote = group && focus === "all" ? `<p class="candidate-focus">${preferred ? "关注户型 · " + esc(group.label) : "同小区其他房源"}</p>` : "";
-      return `<article class="candidate-card" tabindex="-1" data-candidate="${esc(c.id)}"><div class="home-card-top"><span class="home-tag">${c.kind === "new" ? "新房" : "二手房"}</span><span class="home-tag ${category(c, p) === "budget" ? "active" : ""}">${esc(change?.label || scopeLabel)}</span></div><h3>${esc(preferred ? group.name : c.name)}</h3><p class="home-muted">${esc([c.district, c.region, area(c), height ? "总高 " + height + " 层" : "", c.layout.replace(/\s*—.*$/, "")].filter(Boolean).join(" · "))}</p>${matchNote}<p class="home-price">${esc(q.main)}</p><p class="home-quote">${esc(q.note)}</p>${caution ? `<p class="home-caution">${esc(caution)}</p>` : ""}<details class="candidate-details"><summary>房源详情</summary>${c.title ? `<p class="candidate-note">${esc(c.title)}</p>` : ""}${c.unitPrice && c.total ? `<p class="home-quote">参考均价 ${esc(c.unitPrice)} 元/㎡</p>` : ""}${affordable ? `<p class="candidate-note">${esc(affordable)}</p>` : ""}<p class="candidate-note">${esc(c.address || "详细位置请查看来源与地图")}<br>通勤待核实 · ${esc(c.status)}</p>${history(c)}<div class="candidate-bottom"><div><a href="${esc(url(c.url))}" target="_blank" rel="noopener noreferrer">查看房源 ↗</a> <a href="${esc(map)}" target="_blank" rel="noopener noreferrer">地图 ↗</a></div></div><p class="candidate-observed home-muted">该条检查于 ${esc(date(c.checkedAt))}</p></details></article>`;
+      const extra = duplicates.get(c.id) || [];
+      const similar = extra.length ? `<details class="candidate-details"><summary>疑似重复 · 另 ${extra.length} 条</summary>${extra.map(x =>
+        `<p><a href="${esc(url(x.url))}" target="_blank" rel="noopener noreferrer">${esc(x.title || x.name)} ↗</a> · ${esc(date(x.checkedAt))}</p>`).join("")}</details>` : "";
+      const goal = c.priceBasis==="listing" && c.total && !unavailable(c) ?
+        `<label class="home-goal">我的目标价（万元，仅本机）<input type="number" min="0.1" max="100000" step="0.1" inputmode="decimal" data-goal="${esc(c.id)}" value="${esc(goals.get(c.id) || "")}"></label><span class="home-muted" role="status">${esc(goalLabel(c))}</span>` : "";
+      const tools = c.priceBasis === "listing" && c.total && !unavailable(c) ?
+        `<div class="home-card-top"><span class="home-muted">${esc(unit(c))}</span><button class="text-button" data-compare="${esc(c.id)}">加入对比</button></div>` : "";
+      return `<article class="candidate-card" tabindex="-1" data-candidate="${esc(c.id)}"><div class="home-card-top"><span class="home-tag">${c.kind === "new" ? "新房" : "二手房"}</span><span class="home-tag ${category(c, p) === "budget" ? "active" : ""}">${esc(change?.label || scopeLabel)}</span></div><h3>${esc(preferred ? group.name : c.name)}</h3><p class="home-muted">${esc([c.district, c.region, area(c), height ? floor(c) : "",c.fitment, c.layout.replace(/\s*—.*$/, "")].filter(Boolean).join(" · "))}</p>${matchNote}${focus==="worth" ? `<p class="candidate-focus">${esc(reason(c))}</p>` : ""}<p class="home-price">${esc(q.main)}</p>${tools}<p class="home-quote">${esc(q.note)}</p>${trace(c)}${similar}${caution ? `<p class="home-caution">${esc(caution)}</p>` : ""}<details class="candidate-details unit-info"><summary>房源详情</summary>${c.title ? `<p class="candidate-note">${esc(c.title)}</p>` : ""}${c.unitPrice && c.total ? `<p class="home-quote">参考均价 ${esc(c.unitPrice)} 元/㎡</p>` : ""}${affordable ? `<p class="candidate-note">${esc(affordable)}</p>` : ""}<p class="candidate-note">${esc(c.address || "详细位置请查看来源与地图")}<br>通勤待核实 · ${esc(c.status)}</p>${history(c)}${goal}<div class="candidate-bottom"><div><a href="${esc(url(c.url))}" target="_blank" rel="noopener noreferrer">查看房源 ↗</a> <a href="${esc(map)}" target="_blank" rel="noopener noreferrer">地图 ↗</a></div></div><p class="candidate-observed home-muted">该条检查于 ${esc(date(c.checkedAt))}</p></details></article>`;
     }
     const empty = '<div class="home-empty"><h3>暂无符合筛选的线索</h3><p>可调整上限、查看全部房源或取消“只看有结果的小区”。</p></div>';
+    const cards = new Map(items.map(x=>[x.id,x]));
+    function populate(group, opening = false) {
+      if ((!opening && !group.open) || !group.querySelector("[data-pending]")) return;
+      for (const el of group.querySelectorAll("[data-pending]")) el.outerHTML = card(cards.get(el.dataset.candidate));
+      updateCompare();
+    }
     list.innerHTML = ordered.slice(0, limit).map(group => {
       const {rows, watch: info} = group;
       const activeRows = rows.filter(c => !unavailable(c) && !c.stale);
@@ -294,14 +424,23 @@
         scope === "budget" && all.some(c => community(c) === info && !unavailable(c) && amount(c) > p.budgetMax) ?
         "暂无上限内挂牌" : "暂无匹配挂牌";
       const showProfile = info && focus !== "all";
+      const sampleTotals = showProfile ? observations.flatMap(c=>H.comparable(c, info).map(s=>s.total)) : [];
+      const minSample = Math.min(...sampleTotals), maxSample = Math.max(...sampleTotals);
+      const similarRange = sampleTotals.length ? `<span>相近户型历史成交线索 ${minSample}${maxSample===minSample?"":"–"+maxSample} 万</span>` : "";
       const title = showProfile && info.order ? `<small>${String(info.order).padStart(2,"0")}</small> ` : "";
       const spec = showProfile ? `<span>${esc(info.district)} · ${esc(info.label)} · ${heightLabel(info.floors)}</span>` : "";
       return `<details class="candidate-group" data-group="${esc(group.key)}"${open.has(group.key) || focus === info?.id ? " open" : ""}>
-        <summary>${title}<strong>${esc(group.name)}</strong>${spec}<span class="${totals.length && activeRows.length ? "has-listing" : ""}">${esc(count)}</span></summary>
+        <summary>${title}<strong>${esc(group.name)}</strong>${spec}<span class="${totals.length && activeRows.length ? "has-listing" : ""}">${esc(count)}</span>${similarRange}</summary>
         ${showProfile ? profileCard(info) : ""}
-        ${rows.length ? `<div class="home-candidates">${rows.map(card).join("")}</div>` : ""}
+        ${rows.length ? `<div class="home-candidates">${rows.map(c=>`<article class="candidate-card" data-pending data-candidate="${esc(c.id)}"></article>`).join("")}</div>` : ""}
       </details>`;
     }).join("") || empty;
+    for (const el of list.querySelectorAll("[data-group]")) {
+      el.querySelector("summary").onclick = () => { if (!el.open) populate(el,true); };
+      el.ontoggle = () => populate(el);
+      populate(el);
+    }
+    updateCompare();
     for (const el of list.querySelectorAll(".watch-community details"))
       if (expanded.has(el.closest("[data-group]").dataset.group + ":" + el.className)) el.open = true;
     for (const el of list.querySelectorAll(".candidate-details"))
@@ -317,10 +456,14 @@
       if (!id) return;
       const index = ordered.findIndex(group => group.key === groupFor.get(id));
       if (index >= limit) { limit = index + 1; render(); }
+      const container = [...list.querySelectorAll("[data-group]")].find(el => el.dataset.group === groupFor.get(id));
+      if (!container) return;
+      container.open = true;
+      populate(container);
       const unit = [...list.querySelectorAll("[data-candidate]")].find(el => el.dataset.candidate === id);
       if (!unit) return;
       unit.closest("[data-group]").open = true;
-      unit.querySelector(".candidate-details").open = true;
+      unit.querySelector(".unit-info").open = true;
       unit.focus({preventScroll: true});
       unit.scrollIntoView({block: "center"});
     };
@@ -373,12 +516,13 @@
       if (!response.ok) throw new Error();
       origin = "";
       accept(await response.json());
+      const raw = JSON.stringify(feed);
       try {
-        localStorage.setItem(CACHE, JSON.stringify(feed));
-      } catch {}
-      try {
-        await (await caches.open(DATA_CACHE)).put(FEED, new Response(JSON.stringify(feed), { headers: { "Content-Type": "application/json" } }));
-      } catch {}
+        await (await caches.open(DATA_CACHE)).put(FEED, new Response(raw, { headers: { "Content-Type": "application/json" } }));
+        localStorage.removeItem(CACHE);
+      } catch {
+        try { localStorage.setItem(CACHE, raw); } catch {}
+      }
     } catch {
       origin = "连接暂不可用，显示上次结果 · ";
       if (feed.updatedAt) render();
@@ -393,6 +537,8 @@
   }
   for (const id of [
     "candidate-listed",
+    "candidate-rooms",
+    "candidate-confirmed",
     "candidate-community",
     "candidate-budget",
     "candidate-scope",
@@ -401,8 +547,10 @@
     "candidate-region",
   ])
     $("#" + id).addEventListener("change", () => {
+      clearTimeout(budgetTimer);
+      restoreRegion = "";
       if (id === "candidate-budget" && !$("#candidate-budget").value) $("#candidate-scope").value = "all";
-      else if (id === "candidate-budget" && renderedBudget === profile().budgetMax) return;
+      else if (id === "candidate-budget" && renderedBudget === profile().budgetMax && choice("scope").value === renderedScope) return;
       if (id === "candidate-community") {
         $("#candidate-area").value = "";
         $("#candidate-region").value = "";
@@ -418,12 +566,14 @@
       }
       limit = 12;
       render();
+      remember();
     });
   $("#candidate-budget").addEventListener("input", () => {
+    clearTimeout(budgetTimer);
     if ($("#candidate-budget").valueAsNumber > 0) {
       $("#candidate-scope").value = "budget";
       limit = 12;
-      render();
+      budgetTimer = setTimeout(() => {render(); remember();}, 160);
     }
   });
   $("#candidate-more").addEventListener("click", () => {
@@ -437,6 +587,19 @@
     selector.insertAdjacentHTML("beforeend", `<optgroup label="${label} · ${options.length} 个小区">${options.map(c =>
       `<option value="${esc(c.id)}">${c.order ? c.order+" · " : ""}${esc(c.name)}</option>`).join("")}</optgroup>`);
   }
+  function restore(config) {
+    for (const id of filters) {
+      const el = choice(id);
+      el.selectedIndex = 0;
+      if ([...el.options].some(o=>o.value===config[id])) el.value = config[id];
+    }
+    restoreRegion = config.region || "";
+    choice("listed").checked = !!config.listed;
+    lastBudget = config.budget > 0 && config.budget <= 100000 ? Number(config.budget) : watch.defaultBudget;
+    choice("budget").value = lastBudget;
+  }
+  restore(saved);
+  $("#reset-homes").onclick = () => { clearTimeout(budgetTimer); restore({}); render(); remember(); };
   $("#candidate-watch-reference").innerHTML =
     `<p class="home-muted">${esc(watch.updatedAt)} 整理 · 以下项目不单独采集。</p>` +
     watch.otherProjects.map(c => `<div class="watch-community"><h3>${esc(c.name)}</h3>

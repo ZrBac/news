@@ -96,7 +96,12 @@
   }
   function journalMarkup(isOpen, formatTime) {
     const records = window.TonightJournal.snapshot();
+    const now = new Date(Date.now()+28800000);
+    const monday = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()-(now.getUTCDay()+6)%7)-28800000;
+    const week = records.filter(r => Date.parse(r.createdAt) >= monday && Date.parse(r.createdAt) <= Date.now());
+    const days = new Set(week.map(r=>Math.floor((Date.parse(r.createdAt)-monday)/86400000)));
     return `<details class="tonight-journal"${isOpen ? " open" : ""}><summary>在做的 · ${records.length} 条进展</summary>
+      ${week.length ? `<p class="trip-kind">本周记录了 ${days.size} 天 · ${week.length} 条进展</p>` : ""}
       <p class="trip-note">验证设备后，两台设备会自动同步这些文字。离线时先保存，联网后补传。积累内容不发送给 AI，照片、录音仍放在自己的相册或文件里。也可导出备份。</p>
       <div class="trip-links"><button class="text-button" data-tonight-export${records.length ? "" : " disabled"}>导出记录</button>
       <button class="text-button" data-tonight-import>导入记录</button><input type="file" data-tonight-file accept=".json,application/json" aria-label="选择今晚记录文件" hidden></div>

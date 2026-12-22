@@ -249,3 +249,9 @@
     padding: 18px 0;
   }
 }
+
+#guide-continue:not([hidden]) {
+  display: block; padding: 12px 0; color: var(--accent); line-height: 1.6;
+  border-bottom: 1px solid var(--line); margin-bottom: 10px;
+}
+#guide-saved-count { font-variant-numeric: tabular-nums; }

@@ -29,6 +29,23 @@ class SourceQualityTests(unittest.TestCase):
             state, sources or self.sources, statuses, incoming, list(baseline), now or self.now)
         return state, {row['id']: row for row in summary['sources']}, statuses
 
+    def test_repeated_failures_pause_until_next_day_without_fake_checks(self):
+        from unittest.mock import patch
+        state = None
+        for i in range(5):
+            state, _, _ = self.update(state, [], now=self.now+timedelta(minutes=i), failed=['a'])
+        now = self.now + timedelta(hours=1)
+        with patch.object(collector, 'collect', return_value=([], {})) as run:
+            _, deferred = collector.collect_if_due(self.sources[0], now, state)
+            self.assertTrue(deferred['deferred'])
+            run.assert_not_called()
+            _, public = collector.update_source_quality(state, self.sources[:1], [deferred], [], [], now)
+            self.assertEqual(public['sources'][0]['checks'], 5)
+            self.assertEqual(public['sources'][0]['failureStreak'], 5)
+            collector.collect_if_due(self.sources[0], now+timedelta(days=1), state)
+            collector.collect_if_due(self.sources[1], now, state)
+            self.assertEqual(run.call_count, 2)
+
     def test_first_collection_is_a_baseline_not_a_fabricated_week(self):
         state, public, statuses = self.update(None, [self.article('a', 'old-feed')],
                                              baseline=[self.article('b', 'archived')])

@@ -58,6 +58,7 @@
         (p, i) => !i || dayNumber(p.date) - dayNumber(window[i - 1].date) <= 5,
       );
     const min = Math.min(...window.map((p) => Math.round(p.rate * 1e6)));
+    const max = Math.max(...window.map((p) => Math.round(p.rate * 1e6)));
     const tied =
       window.filter((p) => Math.round(p.rate * 1e6) === min).length > 1;
     const stale = now - end > 4;
@@ -78,10 +79,13 @@
       tied,
       min: min / 1e6,
       samples: window.length,
+      max: max / 1e6,
+      mean: window.reduce((sum,p) => sum+p.rate,0) / window.length,
+      position: max === min ? null : Math.round((Math.round(latest.rate*1e6)-min)*100/(max-min)),
     };
   }
   // Integer arithmetic keeps half-cent rounding exact for six-decimal quotes.
-  function convertAmount(value, rate) {
+  function convertAmount(value, rate, reverse = false) {
     const amount = String(value).trim();
     if (
       !/^(?:\d{1,9}(?:\.\d{0,2})?|\.\d{1,2})$/.test(amount) ||
@@ -93,8 +97,10 @@
     const parts = amount.split(".");
     const cents =
       BigInt(parts[0] || "0") * 100n + BigInt((parts[1] || "").padEnd(2, "0"));
-    const converted =
-      (cents * BigInt(Math.round(rate * 1000000)) + 500000n) / 1000000n;
+    const units = BigInt(Math.round(rate * 1000000));
+    if (!units) return null;
+    const converted = reverse ? (cents * 1000000n + units / 2n) / units :
+      (cents * units + 500000n) / 1000000n;
     return `${converted / 100n}.${String(converted % 100n).padStart(2, "0")}`;
   }
   return { analyze, convertAmount };

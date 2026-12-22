@@ -746,7 +746,8 @@ class BuildTests(unittest.TestCase):
                     self.assertIsNotNone(match)
                     expected = (ROOT / 'news/assets' / f'{name}.{extension}').read_bytes()
                     if name == 'app':
-                        expected = (ROOT / 'news/assets/outings-profile.js').read_bytes() + b'\n' + expected
+                        expected = b'\n'.join((ROOT / 'news/assets' / script).read_bytes()
+                                              for script in ('outings-profile.js','market-views.js','app.js'))
                     self.assertEqual((output / match.group(0).lstrip('/')).read_bytes(), expected)
                 # Hourly news publications must not force a new application-shell update.
                 data.write_text(json.dumps({'articles': [], 'updatedAt': '2026-09-24T07:00:00Z'}))

@@ -55,6 +55,8 @@ class HousingPriceTests(unittest.TestCase):
         url = 'https://tidenews.com.cn/news.html?id=3576502'
         record, = prices.parse_resale(self.month, url, self.today)
         self.assertEqual((record['price'], record['periodEnd']), (23200, '2026-09-30'))
+        alternate, = prices.parse_resale(self.month.replace('网签均价','成交均价'), url, self.today)
+        self.assertEqual(alternate['metric'], '成交均价')
         for phrase in ['二手住宅挂牌均价', '二手住宅参考均价']:
             self.assertFalse(prices.parse_resale(self.month.replace('二手住宅网签均价', phrase), url, self.today))
         for period in ['10月', '1-9月', '1至9月']:

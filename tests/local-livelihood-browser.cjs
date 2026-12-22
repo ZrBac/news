@@ -119,6 +119,10 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
       }
     }
     await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator("#category-more").click();
+    await page.locator('[data-pin="sports"]').click();
+    await page.locator('[data-pick="sports"]').click();
+    assert.equal(await page.locator(".filter-categories button").first().getAttribute("data-filter"), "sports");
     await page.goto(base + "/#sports");
     await page.waitForFunction(() => {
       const selected = document.querySelector(".filter-categories .selected");

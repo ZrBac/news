@@ -72,3 +72,12 @@ test("Recent listing changes distinguish asking prices from project references",
   assert.equal(H.recentChange({...item,stale:true}, now), null);
   assert.equal(H.recentChange(item, now + 8 * 86400000), null);
 });
+
+test("Listing comparisons keep different floors and layouts apart", () => {
+  const unit = {kind:"resale",id:"1",layout:"3室2厅2卫",areas:[125,125],name:"小区",orientation:"南",floorBand:"高层",total:300,priceBasis:"listing",firstTotal:325};
+  assert.equal(H.listingKey(unit),H.listingKey({...unit,id:"2"}));
+  assert.notEqual(H.listingKey(unit),H.listingKey({...unit,floorBand:"低层"}));
+  const samples = [ {area:125,total:312,layout:"三房两卫"}, {area:125,total:335,layout:"四房两卫"}, {area:128,total:311,layout:"三房两卫"} ];
+  assert.deepEqual(H.comparable(unit,{samples}),[samples[0]]);
+  assert.equal(H.priceTrace(unit).drop,25);
+});

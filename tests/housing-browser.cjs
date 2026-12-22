@@ -209,6 +209,8 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     await stalePage.goto(base + "/#housing-market");
     await stalePage.evaluate(() => window.newsInitialLoad);
     const oldCard = stalePage.locator(".price-card").first();
+    assert.equal(await oldCard.locator(".price-value").isVisible(), false);
+    await oldCard.locator("summary").click();
     assert.match(await oldCard.innerText(), /41,320/);
     assert.match(await oldCard.innerText(), /统计期已超过 14 天/);
     assert.match(

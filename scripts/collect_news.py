@@ -754,6 +754,25 @@ def parse_official(data, source, now):
     return articles
 
 
+def source_identity(source):
+    keys = ('url', 'format', 'category', 'titleFilter')
+    return hashlib.sha256(json.dumps({key: source.get(key) for key in keys},
+                                     sort_keys=True).encode()).hexdigest()[:16]
+
+
+def collect_if_due(source, now, previous):
+    # After repeated failures probe once per local day. Never penalize quiet feeds.
+    old = (previous or {}).get('sources', {}).get(source['id'], {})
+    today = now.astimezone(BEIJING).date().isoformat()
+    if (old.get('failureStreak', 0) >= 5 and old.get('identity') == source_identity(source)
+            and any(d['date'] == today and d['checks'] for d in old.get('daily', []))):
+        status = {k: source[k] for k in ('id','name','home','category','color','supplemental') if k in source}
+        status.update(status='unavailable', deferred=True, checkedAt=old.get('lastAttemptAt') or iso(now),
+                      fetchedCount=0, durationMs=0)
+        return [], status
+    return collect(source, now)
+
+
 def collect(source, now):
     status = {k: source[k] for k in ('id', 'name', 'home', 'category', 'color')}
     status['checkedAt'] = iso(now)
@@ -944,8 +963,7 @@ def update_source_quality(previous_state, sources, statuses, incoming, baseline,
 
     for source in sources:
         source_id = source['id']
-        identity = hashlib.sha256(json.dumps({key: source.get(key) for key in
-            ('url', 'format', 'category', 'titleFilter')}, sort_keys=True).encode()).hexdigest()[:16]
+        identity = source_identity(source)
         old = (previous_state or {}).get('sources', {}).get(source_id)
         fresh = not old or old['identity'] != identity
         if fresh:
@@ -982,6 +1000,11 @@ def update_source_quality(previous_state, sources, statuses, incoming, baseline,
             day = {'date': today.isoformat(), 'checks': 0, 'successes': 0, 'newCount': 0}
             current['daily'].append(day)
         status = status_by_id[source_id]
+        if status.get('deferred'):
+            status['newCount'] = 0
+            state['sources'][source_id] = current
+            continue
+        current['lastAttemptAt'] = stamp
         day['checks'] += 1
         if status['status'] == 'ok':
             day['successes'] += 1
@@ -1071,9 +1094,10 @@ def main():
         except Exception as exc:
             raise SystemExit(f'Cannot safely read previous archive; aborting to preserve history: {exc}')
     now = datetime.now(UTC)
+    old_quality = max(quality_states, key=lambda state: state['updatedAt']) if quality_states else None
     incoming, statuses = [], []
     with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
-        for articles, status in pool.map(lambda source: collect(source, now), sources):
+        for articles, status in pool.map(lambda source: collect_if_due(source, now, old_quality), sources):
             incoming.extend(articles)
             statuses.append(status)
     if not incoming:
@@ -1091,7 +1115,6 @@ def main():
     housing = recent_housing_articles(articles + previous_housing, incoming, now, allowed_sources)
     resolved = resolve_original_links(articles + models + housing, previous + previous_models + previous_housing)
     print(f'Publisher links available for {resolved} retained story records; unresolved stories keep their feed links.')
-    old_quality = max(quality_states, key=lambda state: state['updatedAt']) if quality_states else None
     quality_state, quality = update_source_quality(old_quality, sources, statuses, incoming,
                                                    articles + models + housing, now)
     for status in statuses:

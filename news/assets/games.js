@@ -108,7 +108,10 @@
     const cards = [...document.querySelectorAll(".game-list .game-card")];
     const opened = cards.find(card => card.hash === "#" + kind);
     try {
-      if (opened) localStorage.setItem("news-last-game", kind);
+      if (opened) {
+        localStorage.setItem("news-last-game", kind);
+        localStorage.setItem("news-last-played-at", String(Date.now()));
+      }
       else {
         const last = localStorage.getItem("news-last-game");
         const card = cards.find(link => link.hash === "#" + last);
@@ -119,6 +122,8 @@
           const family = ["jump","match","mines"].includes(last) ? "casual" :
             ["spider","sudoku"].includes(last) ? "table" : "extra";
           label.textContent = localStorage.getItem("zacai-" + family + "-" + last + "-v1") ? "继续上次" : "上次玩过";
+          const stamp = Number(localStorage.getItem("news-last-played-at"));
+          if (stamp && stamp <= Date.now()) label.title = new Date(stamp).toLocaleString("zh-CN");
           card.querySelector("strong").before(label);
           card.parentElement.prepend(card);
         }

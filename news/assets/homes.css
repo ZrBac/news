@@ -328,3 +328,45 @@
 .home-page .home-filters { margin-top: 10px; }
 .home-advanced, .candidate-details { margin: 10px 0; font-size: 14px; }
 .home-advanced summary, .candidate-details summary { color: var(--muted); cursor: pointer; }
+
+.home-views {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+  gap: clamp(10px, 4vw, 26px);
+  margin: 6px 0;
+}
+.home-page .home-views button, .home-views a {
+  padding: 10px 0;
+  font-size: 14px;
+  line-height: 22px;
+  border: none;
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+  text-decoration: none;
+  white-space: nowrap;
+  background: none;
+}
+.home-views a { margin-left: auto; }
+.home-page .home-views [aria-pressed=true] { color: var(--accent); border-color: currentColor; font-weight: 600; }
+#candidate-requirements, #candidate-message { font-size: 12px; line-height: 1.6; margin: 10px 0; }
+#candidate-message:empty { display: none; }
+#candidate-compare { position: sticky; top: 58px; z-index: 4; background: var(--paper); border-block: 1px solid var(--line); }
+#candidate-compare summary { cursor: pointer; padding: 12px 0; color: var(--accent); }
+.compare-scroll { overflow: auto; max-height: 54vh; }
+.compare-scroll table { border-collapse: collapse; width: 100%; font-size: 13px; line-height: 1.6; }
+.compare-scroll th, .compare-scroll td { text-align: left; padding: 8px 6px; border-top: 1px solid var(--line); min-width: 6em; vertical-align: top; }
+.compare-scroll th { min-width: 4em; position: sticky; left: 0; background: var(--paper); }
+.home-page [data-compare] { padding: 4px 0; font-size: 13px; }
+.home-page [data-compare][aria-pressed=true] { color: var(--accent); }
+#housing-market-panel { scroll-margin-top: 70px; }
+.home-advanced .home-candidate-filters > label { flex-basis: calc(33% - 10px); }
+@media(max-width:640px) {
+  .home-advanced .home-candidate-filters > label { flex-basis: calc(50% - 8px); }
+  .home-views { gap: 12px; }
+  .home-views a, .home-page .home-views button { font-size: 13px; }
+}
+
+.home-goal { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-top:12px; font-size:13px; }
+.home-goal input { width:7em; font-size:16px; padding:6px; background:var(--paper); color:inherit; border:1px solid var(--line); border-radius:4px; }

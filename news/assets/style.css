@@ -1874,3 +1874,28 @@ dialog::backdrop {
 .saved-navigation { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-block: .7rem; }
 .saved-navigation label { display: flex; align-items: center; gap: .5rem; }
 .saved-navigation[hidden] { display: none; }
+
+#fx-reverse { margin: 0 0 12px; color: var(--accent); }
+.focus-district th { color: var(--accent); font-weight: 600; }
+.price-card summary { cursor: pointer; }
+
+.since-visit, #category-options [aria-pressed="true"] { color: var(--accent); }
+#category-more, #category-picker { display: none; }
+@media (max-width:760px) {
+  .filter-categories { margin-right: 46px; }
+  .filter-tabs #category-more {
+    display: block; justify-self: end; grid-row: 2; grid-column: 2;
+    width: 46px; padding: 0; margin: 0; color: var(--accent);
+    border-left: 1px solid var(--line); border-bottom: 1px solid var(--line);
+  }
+  #category-picker:not([hidden]) { display:block; grid-column:1/-1; grid-row:3; padding:8px 0; }
+  #category-options { display:grid; gap:4px 12px; grid-template-columns:repeat(3,minmax(0,1fr)); }
+  #category-options > div { display:flex; align-items:center; border-bottom:1px solid var(--line); }
+  #category-options button { min-height:42px; margin:0; padding:0; border:0; }
+  #category-options [data-pick] { flex:1; text-align:left; }
+  #category-options [data-pin] { font-size:17px; width:36px; }
+  #category-picker p { font-size:12px; color:var(--muted); margin:8px 0; }
+}
+@media (max-width:360px) {
+  #category-options { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}

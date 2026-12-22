@@ -59,6 +59,8 @@
     }) || null;
   }
   function buildingFloors(candidate) {
+    if (Number.isInteger(candidate.buildingFloors) && candidate.buildingFloors > 0 && candidate.buildingFloors < 100)
+      return candidate.buildingFloors;
     // "低楼层" and "住 11 楼" say nothing about the building's total height.
     const match = String(candidate.title || "").match(/(?:总(?:楼高|高|层数|共)|共)\s*[:：]?\s*(\d{1,2})\s*层|(?:低|中|高|\d+)楼?层?\s*[／/]\s*(\d{1,2})\s*层/);
     return Number(match?.[1] || match?.[2]) || null;
@@ -94,5 +96,22 @@
     }
     return recent(candidate.firstSeen) ? {at: candidate.firstSeen, label: "新收录", rank: 1} : null;
   }
-  return { candidateFits, watchCommunity, watchTarget, buildingFloors, recentChange };
+  function comparable(c, group) {
+    const rooms = "零一二三四五六"[Number(c.layout?.[0])];
+    return (group?.samples || []).filter(s => s.total > 0 && !s.other &&
+      s.layout?.startsWith(rooms + "房") && Math.abs(s.area - c.areas[0]) <= 2)
+      .sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+  }
+  function listingKey(c) {
+    if (c.kind !== "resale" || !c.orientation || !c.total || c.stale || c.missing) return c.id;
+    return JSON.stringify([c.district,normalize(c.name),c.areas,c.layout,c.total,c.orientation,
+      buildingFloors(c),c.floorBand || ""]);
+  }
+  function priceTrace(c, now = Date.now()) {
+    if (c.priceBasis !== "listing" || !c.total) return null;
+    const start = c.firstTotal || (c.history || []).find(h => h.changes?.total)?.changes.total.from || c.total;
+    return {start, drop: Math.round(100 * (start - c.total)) / 100,
+      days: Math.max(1, Math.floor((now - Date.parse(c.firstSeen)) / 86400000) + 1) || 1};
+  }
+  return { comparable, listingKey, priceTrace, candidateFits, watchCommunity, watchTarget, buildingFloors, recentChange };
 });

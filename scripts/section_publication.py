@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import collect_news as news
-from collect_home_candidates import public_snapshot
+from collect_home_candidates import public_snapshot, BEIJING
 from previous_snapshot import restore, validate
 from site_config import site_url
 
@@ -71,6 +71,28 @@ def reports(data):
     return [a for key in ('articles', 'modelReleases', 'housingArticles') for a in data.get(key, [])]
 
 
+def recover_listings(now, patch):
+    # Piggyback on one afternoon editorial run, never on the live news path.
+    local = now.astimezone(BEIJING)
+    if local.hour != 15:
+        return
+    try:
+        packet = previous('home-candidates')
+        checked = stamp(packet.get('updatedAt'))
+        if not checked:
+            return
+        last = checked.astimezone(BEIJING)
+        if (last.date() != local.date() or last.hour >= 13 or
+                not any(not s.get('ok') for s in packet['sources'])):
+            return
+        path = DATA / 'home-candidates.json'
+        write(path, packet)
+        command('collect_home_candidates', '--force', '--failed-only')
+        patch['homes'] = public_snapshot(read(path))
+    except (OSError, ValueError, subprocess.CalledProcessError):
+        print('::warning::Listing recovery unavailable. Preserving morning observations.')
+
+
 def collect_patch(scope, mode, force, base):
     from news_schedule import should_collect
     now = datetime.now(timezone.utc)
@@ -100,8 +122,9 @@ def collect_patch(scope, mode, force, base):
             fields(a, ('editorial','newsDetail')) != fields(old[a['id']], ('editorial','newsDetail'))}
         patch['editorial'] = fields(result.get('editorial', {}), ('news', 'newsDetails', 'usage'))
         old_editorial = base.get('editorial', {})
-        if not patch['annotations'] and patch['editorial'] == fields(old_editorial, ('news', 'newsDetails', 'usage')):
-            return False
+        recover_listings(now, patch)
+        if 'homes' not in patch and not patch['annotations'] and patch['editorial'] == fields(old_editorial, ('news', 'newsDetails', 'usage')):
+            return None
     elif scope == 'outings':
         args = ['--previous-file', prior]
         command('collect_weekend', *args, *(['--force-search'] if force else []))

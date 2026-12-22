@@ -71,11 +71,17 @@
             <p class="home-muted" id="candidate-summary">正在整理候选房源…</p>
           </div>
         </div>
+        <div id="home-views" class="home-views">
+          <button data-focus="priority">主选</button>
+          <button data-focus="worth">值得关注</button>
+          <button data-focus="comparison">补充</button>
+          <a href="/#housing-market" id="open-market">市场行情</a>
+        </div>
         <p id="candidate-requirements" class="home-muted">
           110㎡起 · 三室起 · 优先两卫 · 总高超过 19 层需核实一梯一户
         </p>
         <div class="home-filters home-candidate-filters">
-          <label><span class="home-muted">小区范围</span><select id="candidate-community"><option value="priority">主选 · 按约看顺序</option><option value="comparison">补充比较</option><option value="watched">全部关注小区</option><option value="all">全部房源</option></select></label>
+          <label><span class="home-muted">小区范围</span><select id="candidate-community"><option value="priority">主选 · 按约看顺序</option><option value="worth">值得关注</option><option value="comparison">补充比较</option><option value="watched">全部关注小区</option><option value="all">全部房源</option></select></label>
           <label><span class="home-muted">挂牌上限（万元）</span><input id="candidate-budget" type="number" min="1" max="100000" step="10" value="400" inputmode="decimal" /></label>
         </div>
         <div class="home-filter-tools">
@@ -115,9 +121,13 @@
               <option value="">全部板块</option>
             </select></label
           >
-        </div>
+          <label><span class="sr-only">户型</span><select id="candidate-rooms"><option value="">全部户型</option><option value="3">三室</option><option value="4">四室</option></select></label>
+          <label><span class="sr-only">楼栋与卫数</span><select id="candidate-confirmed"><option value="">含资料待核</option><option value="yes">已知总高及两卫以上</option></select></label>
+          </div>
+          <button type="button" class="text-button" id="reset-homes">重置筛选</button>
           </details>
         </div>
+        <div id="candidate-compare" hidden></div>
         <p id="candidate-message" class="home-muted" role="status"></p>
         <div id="candidate-changes" class="candidate-changes"></div>
         <div

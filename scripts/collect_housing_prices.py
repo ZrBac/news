@@ -143,10 +143,10 @@ def parse_resale(html, url, today):
     if not published or '杭州贝壳研究院' not in text or '含富阳、临安' not in text:
         return []
     # Only a complete calendar month and a city-level explicit transaction metric.
-    found = re.search(r'(?<![\d\-至])(?:(\d{4})年)?(\d{1,2})月(?:杭州(?:市区|市)?)?二手住宅网签均价(?:为)?([\d,.]+)(万?)元/(?:㎡|平方米)', text)
+    found = re.search(r'(?<![\d\-至—–])(?:(\d{4})年)?(\d{1,2})月(?:杭州(?:市区|市)?|市区)?二手住宅(网签|成交)均价(?:为)?([\d,.]+)(万?)元/(?:㎡|平方米)', text)
     if not found:
         return []
-    year, month, value, wan = found.groups()
+    year, month, metric, value, wan = found.groups()
     published_day = date.fromisoformat(published[1])
     year = int(year) if year else published_day.year - (int(month) > published_day.month)
     month = int(month)
@@ -154,14 +154,14 @@ def parse_resale(html, url, today):
         r = dict(kind='resale', price=round(float(value.replace(',', '')) * (10000 if wan else 1), 2),
                  periodStart=date(year, month, 1).isoformat(),
                  periodEnd=date(year, month, calendar.monthrange(year, month)[1]).isoformat(),
-                 publishedAt=published[1], scope='杭州市区二手住宅（含富阳、临安）', metric='网签均价',
+                 publishedAt=published[1], scope='杭州市区二手住宅（含富阳、临安）', metric=metric + '均价',
                  source='杭州贝壳研究院数据·' + ('潮新闻报道' if urlsplit(url).hostname == 'tidenews.com.cn' else '杭州网报道'), url=url)
         return [r] if valid_record(r, today) else []
     except (ValueError, calendar.IllegalMonthError):
         return []
 
 
-def collect_kind(kind, records, today, get=fetch):
+def collect_kind(kind, records, today, get=fetch, reports=()):
     index = CIH if kind == 'new' else HZ
     errors, urls = [], []
     try:
@@ -175,6 +175,17 @@ def collect_kind(kind, records, today, get=fetch):
                 urls.append(url)
     except Exception as exc:
         errors.append(failure_reason(exc))
+    # Also check dated articles in the existing housing feed, including Tide News.
+    if kind == 'resale':
+        extra = []
+        for report in reports:
+            url = report.get('originalUrl') or report.get('url') or ''
+            if (re.fullmatch(r'https://(?:tidenews\.com\.cn/news\.html\?id=\d+|hznews\.hangzhou\.com\.cn/jingji/content/[\d/-]+/content_\d+\.htm)', url)
+                    and re.search('二手房|二手住宅', report.get('title', '')) and url not in urls + extra):
+                extra.append(url)
+                if len(extra) >= 2:
+                    break
+        urls = extra + urls
     # At most four current reports plus the most recent known record, no crawling.
     urls = urls[:4]
     old = sorted((r for r in records if r['kind'] == kind
@@ -455,11 +466,14 @@ def main():
     p.add_argument('--previous-file', type=Path)
     args = p.parse_args()
     seed = json.loads((ROOT / 'news/housing-prices.json').read_text())
+    reports = []
     previous = seed['records'][:]
     previous_market = seed.get('market', {}).copy()
     if args.previous_url or args.previous_file:
         try:
-            old = json.loads(args.previous_file.read_text() if args.previous_file else fetch(args.previous_url)).get('housingPrices', {})
+            previous_site = json.loads(args.previous_file.read_text() if args.previous_file else fetch(args.previous_url))
+            old = previous_site.get('housingPrices', {})
+            reports = previous_site.get('housingArticles', [])[:12]
             previous += old.get('records', [])
             for kind, record in old.get('market', {}).items():
                 if valid_market(kind, record, datetime.now(timezone.utc).date()) and record['periodEnd'] >= previous_market.get(kind, {}).get('periodEnd', ''):
@@ -471,7 +485,7 @@ def main():
     get = ReportFetcher()
     records = merge_records(previous, now.date())
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
-        results = list(pool.map(lambda k: collect_kind(k, records, now.date(), get), ('new', 'resale')))
+        results = list(pool.map(lambda k: collect_kind(k, records, now.date(), get, reports), ('new', 'resale')))
     for incoming, _ in results:
         records += incoming
     kinds = ('official', 'districts', 'cric')

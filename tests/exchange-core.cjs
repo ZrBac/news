@@ -127,3 +127,10 @@ test("JPY and THB use their own low-price series, including rates below 0.1", ()
     assert.equal(analyze(data, TODAY), null);
   }
 });
+
+test("reverse conversion rounds half cents exactly", () => {
+  assert.equal(convertAmount("723.05", 7.2305, true), "100.00");
+  assert.equal(convertAmount(".01", 2, true), "0.01");
+  assert.equal(convertAmount("45", .045, true), "1000.00");
+  assert.equal(convertAmount("5", 0, true), null);
+});

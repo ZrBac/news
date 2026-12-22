@@ -446,7 +446,9 @@ def main():
     # If the form is interactive, the verification code must already be on the device.
     app = output / 'assets/news/app.js'
     profile = output / 'assets/news/outings-profile.js'
-    app.write_bytes(profile.read_bytes() + b'\n' + app.read_bytes())
+    markets = output / 'assets/news/market-views.js'
+    app.write_bytes(b'\n'.join(file.read_bytes() for file in (profile, markets, app)))
+    markets.unlink()
     profile.unlink()
     homepage = homepage.replace('    <script src="/assets/news/outings-profile.js" defer></script>\n', '')
     homepage = homepage.replace('name="news-outing-relay" content=""', f'name="news-outing-relay" content="{relay}"')
@@ -559,6 +561,10 @@ def main():
                              data.get('housingPrices') or json.loads((ROOT / 'news/housing-prices.json').read_text()))
     # Remove retired sections from older cached price data.
     prices = data['housingPrices']
+    from collect_housing_prices import merge_records
+    from datetime import date as calendar_date
+    backups = json.loads((ROOT / 'news/housing-prices.json').read_text())['records']
+    prices['records'] = merge_records([r for r in backups if r['kind'] == 'resale'] + prices.get('records', []), calendar_date.today())
     prices.pop('samples', None)
     prices.pop('watchlist', None)
     prices.pop('xihuHotspots', None)

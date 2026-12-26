@@ -269,6 +269,83 @@ class CandidateTests(unittest.TestCase):
         self.assertNotIn('missing', result['items'][0])
         self.assertEqual(result['items'][0]['firstSeen'], first['firstSeen'])
 
+    def test_resume_reads_failed_page_and_follows_only_newly_verified_next_link(self):
+        cfg = collector.sources()[0]
+        url = cfg['url']
+        second, third = url+'b92/', url+'b93/'
+        first_at = '2026-12-26T01:00:00+00:00'
+        later = '2026-12-26T07:00:00+00:00'
+        def morning(page):
+            if page == second:
+                raise TimeoutError()
+            return self.new_page() + f'<a href="{second}">下一页</a>'
+        calls = []
+        def recovery(page):
+            calls.append(page)
+            if page == second:
+                return self.new_page().replace('20101','20102') + f'<a href="{third}">下一页</a>'
+            return self.new_page().replace('20101','20103')
+        with patch.object(collector,'sources',return_value=[cfg]):
+            with patch.object(collector,'stamp',return_value=first_at):
+                baseline = collector.public_snapshot(collector.collect(loader=morning))
+            with patch.object(collector,'stamp',return_value=later):
+                result = collector.collect(baseline, recovery, failed_only=True)
+        self.assertEqual(calls,[second,third])
+        self.assertEqual(len(result['items']),3)
+        self.assertEqual(next(i for i in result['items'] if i['id']=='new-20101'),baseline['items'][0])
+        check = result['sources'][0]
+        self.assertTrue(check['ok'])
+        self.assertEqual([p['checkedAt'] for p in check['pages']],[first_at,later,later])
+        self.assertEqual(check['count'],3)
+
+    def test_backup_project_facts_and_resume(self):
+        cfg = next(c for c in collector.sources() if c['id']=='iw-yuhang')
+        link = 'https://wap.5i5j.com/hz/loupan/123.html'
+        listing = """<title>杭州余杭新楼盘房价</title><div class="loupanlist_box">
+          <div class="lplist_con"><h2><a href="/hz/loupan/123.html">测试住宅</a></h2>
+          <div class="weizhi">普通住宅/余杭/闲林</div><p class="mianji">建面105-145㎡</p>
+          <span class="shou_type_tag">在售</span></div></div>"""
+        info = """<title>测试住宅详情_杭州我爱我家新房</title><h1 class="loupan_tit">测试住宅</h1>
+          <div class="huxing_box"><a href="/hz/loupan/huxingxiangqing_new_98.html" class="hx_con">
+          <p class="tit">4室2厅2卫</p><span class="shou_type_tag">在售</span>
+          <div class="hx_mj_cx">建面126.34平/朝向南</div>
+          <div class="hx_price"><span>430</span><i>万/套</i></div></a></div>"""
+        def morning(url):
+            if url == cfg['url']:
+                return listing
+            raise TimeoutError()
+        calls = []
+        with patch.object(collector, 'sources', return_value=[cfg]):
+            data = collector.public_snapshot(collector.collect(loader=morning))
+            self.assertTrue(data['sources'][0]['partial'])
+            result = collector.public_snapshot(collector.collect(
+                data, lambda url: calls.append(url) or info, failed_only=True))
+        self.assertEqual(calls, [link])
+        unit, = result['items']
+        self.assertEqual((unit['areas'], unit['layout'], unit['total'],unit['url']),
+                         ([126.34,126.34],'4室2厅2卫',430,link))
+        project, = collector.iw_projects(listing, cfg)
+        for before, after in [('普通住宅','别墅'),('余杭/','上城/'),('/hz/loupan/', 'https://bad.example/')]:
+            self.assertEqual(collector.iw_projects(listing.replace(before,after),cfg),[])
+        for before, after in [('在售','售罄'),('126.34','99'),('4室','2室')]:
+            self.assertFalse(collector.iw_plans(info.replace(before,after),cfg,project))
+        with self.assertRaises(ValueError):
+            collector.iw_plans(info.replace('测试住宅','另一楼盘'),cfg,project)
+        plan, = collector.iw_plans(info.replace('万/套','元/㎡'),cfg,project)
+        self.assertIsNone(plan['total'])
+
+    def test_absence_limit_reserves_space_for_active_and_interrupted_sources(self):
+        now = '2026-12-26T01:00:00+00:00'
+        unit = dict(areas=[125,125],layout='3室2厅',source='new-yuhang',checkedAt=now)
+        old = [dict(unit, id=str(i), missing=True) for i in range(130)]
+        expired = dict(unit,id='expired',missing=True,checkedAt='2026-12-16T01:00:00+00:00')
+        current, prior = dict(unit,id='current'),dict(unit,id='prior',stale=True)
+        self.assertEqual(collector.retained_candidates([expired],now),[])
+        result = collector.retained_candidates(old+[prior,current],now)
+        self.assertEqual(len(result),122)
+        with patch.object(collector,'MAX_ITEMS',2):
+            self.assertEqual(collector.retained_candidates(old+[prior,current],now),[current,prior])
+
     def test_partial_page_failure_keeps_its_old_rows_without_refreshing_their_dates(self):
         config = collector.sources()[0]
         next_url = config['url'] + 'b92/'

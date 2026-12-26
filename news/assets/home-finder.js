@@ -77,7 +77,7 @@
       return {
         main: `${number(c.total)} 万${c.priceBasis === "project" ? "起 / 参考" : ""}`,
         note:
-          c.priceBasis === "listing"
+          c.priceBasis === "plan" ? "平台户型参考总价 · 具体房号待核实" : c.priceBasis === "listing"
             ? "该套挂牌总价 · 未核实成交与在售"
             : "平台楼盘总价参考 · 具体房号待核实",
       };
@@ -227,6 +227,15 @@
       updateCompare();
     }
     if (b.dataset.focus) {
+      if (b.dataset.focus === "new") {
+        clearTimeout(budgetTimer);
+        choice("community").value = "all";
+        choice("scope").value = "all";
+        choice("kind").value = "new";
+        for (const field of ["area","region","rooms","confirmed"]) choice(field).value = "";
+        choice("kind").dispatchEvent(new Event("change"));
+        return;
+      }
       choice("community").value = b.dataset.focus;
       choice("community").dispatchEvent(new Event("change"));
     }
@@ -251,6 +260,18 @@
     const first = floors[0], last = floors[floors.length - 1];
     const values = floors.length > 2 && last - first === floors.length - 1 ? first + "–" + last : floors.join("、");
     return "目标楼高 " + values + " 层";
+  }
+  function sourceState(source) {
+    const pages = source.pages || [];
+    if (source.ok && pages.every(p=>p.checkedAt===source.checkedAt)) return "检查 " + date(source.checkedAt);
+    const isBackup = source.id.startsWith("iw-");
+    const label = source.ok ? "已补齐" : source.partial ? "部分更新" : "未更新";
+    const errors = {TimeoutError:"超时", URLError:"连接失败", ValueError:"页面未通过校验", HTTPError:"访问失败"};
+    const details = pages.map((page,index) => {
+      const name = isBackup ? (index ? page.project || "户型页" : "列表") : "第"+(index+1)+"页";
+      return name + (page.ok ? " " + date(page.checkedAt) : " " + (errors[page.errorType] || "未读取"));
+    });
+    return [label, ...details, !source.ok && source.checkedAt && "上次完整检查 " + date(source.checkedAt)].filter(Boolean).join(" · ");
   }
   function render() {
     const sourceById = new Map(feed.sources.map(s => [s.id, s]));
@@ -289,14 +310,16 @@
     const rooms = choice("rooms").value, known = choice("confirmed").value;
     const all = feed.items.filter(c => {
       if ((kind && c.kind !== kind) || (district && c.district !== district) || (region && c.region !== region)) return false;
-      if (rooms && !c.layout.startsWith(rooms+"室")) return false;
+      if (rooms && !c.layout.startsWith(rooms+"室") && !(c.kind === "new" &&
+          new RegExp("["+rooms+(rooms==="3" ? "三" : "四")+"](室|居)").test(c.layout))) return false;
       if (known && (!confirmed(c) || H.buildingFloors(c) > 19)) return false;
       if (focus === "worth" && (!c.total || !reason(c))) return false;
       if (focus === "all") return !excluded.some(project => c.name.includes(project.name));
       const group = community(c);
       return group && watched.includes(group) && H.watchTarget(c, group);
     });
-    const filtered = all.filter(c => scope === "all" ? focus === "all" || !c.missing : category(c, p) === scope);
+    const newView = kind === "new";
+    const filtered = all.filter(c => scope === "all" ? (focus === "all" && !newView) || !c.missing : category(c, p) === scope);
     const byKey = new Map(), items = [], duplicates = new Map();
     for (const c of filtered) {
       const key = H.listingKey(c), first = byKey.get(key);
@@ -320,13 +343,14 @@
       for (const group of watched) addGroup(group.id, group);
     for (const c of items) {
       const group = community(c);
-      const key = group?.id || JSON.stringify([c.kind, c.district, c.name]);
+      const key = group?.id || JSON.stringify([c.kind, c.district, c.name, c.kind === "new" ? c.source : ""]);
       addGroup(key, group, c.name).rows.push(c);
       groupFor.set(c.id, key);
     }
     const ordered = [...groups.values()].sort((a,b) => a.order - b.order);
-    for (const b of document.querySelectorAll("#home-views button")) b.setAttribute("aria-pressed",String(focus === b.dataset.focus));
-    $("#candidate-requirements").textContent = focus === "worth" ?
+    for (const b of document.querySelectorAll("#home-views button")) b.setAttribute("aria-pressed",String((newView ? "new" : focus) === b.dataset.focus));
+    $("#candidate-requirements").textContent = newView ?
+      "110㎡起 · 至少三室 · 楼盘均价和户型总价分开显示" : focus === "worth" ?
       "主选中近 7 天降价、达到目标价、挂牌不高于最近相近样本，或无样本但总高和卫数符合的房源" :
       "110㎡起 · 至少三室 · 目标两卫及以上 · 总高 19 层以内";
     const changes = new Map(items.map(c => [c.id, !unavailable(c) && H.recentChange(c)]));
@@ -339,15 +363,31 @@
       `${watched.length} 个关注小区 · ${matches} 个有结果 · ${items.length} 条挂牌线索`;
     const relevantSources = new Set(all.map(c => c.source));
     for (const c of watched) relevantSources.add("resale-watch-" + c.id);
-    const failures = feed.sources.filter((s) => !s.ok && (focus === "all" || relevantSources.has(s.id))).length;
+    const incomplete = feed.sources.filter(s => {
+      if (s.ok) return false;
+      if (relevantSources.has(s.id)) return true;
+      if (focus !== "all") return false;
+      const project = /^(new-|iw-|yunyao-)/.test(s.id);
+      if (kind && (newView !== project)) return false;
+      return !district || !project || !/^(new-|iw-)/.test(s.id) || s.name.includes(district);
+    });
+    const partial = incomplete.filter(s=>s.partial);
+    const failures = incomplete.length - partial.length;
+    const notes = [];
+    if (partial.length) notes.push(partial.length <= 3 ? partial.map(s=>s.name).join("、") + "部分更新" : partial.length+" 个来源部分更新");
+    if (failures) {
+      const failed = incomplete.filter(s=>!s.partial);
+      notes.push(failures+" 个来源未更新"+(newView && failures<=3 ? "（"+failed.map(s=>s.name).join("、")+"）" : ""));
+    }
     const previousCount = items.filter(c => c.stale).length;
-    const lastGood = items.map(c => c.checkedAt).filter(Boolean).sort().pop();
-    const label = previousCount && previousCount === items.length ?
-      "上次记录 " + date(lastGood) : "房源检查 " + date(lastGood || feed.updatedAt);
-    if (feed.updatedAt) choice("message").textContent = origin + (previousCount && previousCount === items.length ?
-      `本次未更新，显示 ${date(lastGood)} 的记录。近 7 天变化暂不统计。` :
-      `${$("#housing-listings") ? "" : label}${failures ? ` ${failures} 个来源有页面未更新${previousCount ? "，含 " + previousCount + " 条上次记录" : ""}` : ""}`) +
-      (filtered.length > items.length ? ` 已折叠 ${filtered.length-items.length} 条疑似重复挂牌。` : "");
+    const lastGood = items.filter(c=>!c.missing).map(c=>c.checkedAt).filter(Boolean).sort().pop();
+    const onlyPrevious = previousCount && previousCount === items.length;
+    const label = onlyPrevious ? "上次记录 " + date(lastGood) : "房源检查 " + date(lastGood || feed.updatedAt);
+    if (onlyPrevious) notes.push("本次未更新，显示 " + date(lastGood) + " 的记录。近 7 天变化暂不统计");
+    else if (previousCount) notes.push("含 " + previousCount + " 条上次记录");
+    if (filtered.length > items.length) notes.push("已折叠 " + (filtered.length-items.length) + " 条疑似重复挂牌");
+    if (feed.updatedAt) choice("message").textContent = origin +
+      [$("#housing-listings") ? "" : label, notes.join("。")].filter(Boolean).join(" · ");
     const listings = $("#housing-listings");
     if (listings && feed.updatedAt) {
       listings.dataset.checkedLabel = label;
@@ -417,8 +457,11 @@
       const totals = observations.filter(c => c.priceBasis === "listing" && c.total > 0).map(c => c.total);
       const low = Math.min(...totals), high = Math.max(...totals);
       const source = sourceById.get("resale-watch-" + info?.id);
+      const plans = observations.filter(c=>c.priceBasis==="plan" && c.total>0).map(c=>c.total);
+      const lower = Math.min(...plans), upper = Math.max(...plans);
+      const planLabel = plans.length ? `户型参考 ${number(lower)}${lower===upper ? "" : "–"+number(upper)} 万` : "";
       const range = totals.length ? `挂牌 ${number(low)}${low === high ? "" : "–" + number(high)} 万` :
-        rows[0]?.kind === "new" ? "楼盘参考报价见详情" : "挂牌信息待核实";
+        rows[0]?.kind === "new" ? planLabel || (rows[0].priceBasis==="plan" ? "户型价格待核" : "楼盘参考报价见详情") : "挂牌信息待核实";
       const count = rows.length ? `${!activeRows.length && staleRows.length ? "上次记录 · " : ""}${observations.length || rows.length} ${rows[0].kind === "new" ? "条楼盘线索" : "套"} · ${range}` :
         source && !source.ok ? "本次未能更新" : !feed.updatedAt ? "暂未读取挂牌" :
         scope === "budget" && all.some(c => community(c) === info && !unavailable(c) && amount(c) > p.budgetMax) ?
@@ -428,9 +471,10 @@
       const minSample = Math.min(...sampleTotals), maxSample = Math.max(...sampleTotals);
       const similarRange = sampleTotals.length ? `<span>相近户型历史成交线索 ${minSample}${maxSample===minSample?"":"–"+maxSample} 万</span>` : "";
       const title = showProfile && info.order ? `<small>${String(info.order).padStart(2,"0")}</small> ` : "";
+      const projectTag = rows[0]?.kind === "new" ? `<span>${esc([rows[0].district,rows[0].region,sourceById.get(rows[0].source)?.name?.split(" · ")[0]].filter(Boolean).join(" · "))}</span>` : "";
       const spec = showProfile ? `<span>${esc(info.district)} · ${esc(info.label)} · ${heightLabel(info.floors)}</span>` : "";
       return `<details class="candidate-group" data-group="${esc(group.key)}"${open.has(group.key) || focus === info?.id ? " open" : ""}>
-        <summary>${title}<strong>${esc(group.name)}</strong>${spec}<span class="${totals.length && activeRows.length ? "has-listing" : ""}">${esc(count)}</span>${similarRange}</summary>
+        <summary>${title}<strong>${esc(group.name)}</strong>${projectTag}${spec}<span class="${totals.length && activeRows.length ? "has-listing" : ""}">${esc(count)}</span>${similarRange}</summary>
         ${showProfile ? profileCard(info) : ""}
         ${rows.length ? `<div class="home-candidates">${rows.map(c=>`<article class="candidate-card" data-pending data-candidate="${esc(c.id)}"></article>`).join("")}</div>` : ""}
       </details>`;
@@ -472,9 +516,10 @@
     $("#candidate-coverage").textContent =
       feed.coverage + " 每天 09:12 检查，时间为北京时间。";
     $("#candidate-sources").innerHTML = feed.sources
+      .slice().sort((a,b)=>Number(a.ok)-Number(b.ok))
       .map(
         (s) =>
-          `<p><a href="${esc(url(s.url))}" target="_blank" rel="noopener noreferrer">${esc(s.name)} ↗</a> · ${s.ok ? `检查 ${esc(date(s.checkedAt))}` : `未更新${s.checkedAt ? ` · 上次成功 ${esc(date(s.checkedAt))}` : ""}`}</p>`,
+          `<p><a href="${esc(url(s.url))}" target="_blank" rel="noopener noreferrer">${esc(s.name)} ↗</a> · ${esc(sourceState(s))}</p>`,
       )
       .join("");
   }

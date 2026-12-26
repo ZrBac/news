@@ -26,6 +26,7 @@ REVISION = 'west-hangzhou-20261220'
 BEIJING = dt.timezone(dt.timedelta(hours=8))
 MAX_SNAPSHOT = 3_000_000
 MAX_ITEMS = 1000
+MAX_MISSING = 120
 
 
 def candidate_fits(item):
@@ -70,7 +71,7 @@ def public_snapshot(value):
             continue
         if (not isinstance(item.get('id'), str) or not isinstance(item.get('name'), str)
                 or not isinstance(item.get('source'), str) or item.get('kind') not in ('new', 'resale')
-                or not re.fullmatch(r'https://(?:hz\.newhouse\.fang\.com/loupan/\d+\.htm|m\.fang\.com/esf/hz/\d+_\d+\.html)', item.get('url', ''))):
+                or not re.fullmatch(r'https://(?:hz\.newhouse\.fang\.com/loupan/\d+\.htm|m\.fang\.com/esf/hz/\d+_\d+\.html|wap\.5i5j\.com/hz/loupan/\d+\.html)', item.get('url', ''))):
             raise ValueError('Invalid public listing')
         row = {k: item[k] for k in fields if k in item}
         row['address'] = clean_address(row.get('address'))
@@ -85,7 +86,7 @@ def public_snapshot(value):
     result['sources'] = []
     for source in value['sources']:
         row = {k: source[k] for k in ('id', 'name', 'url', 'attemptedAt', 'ok', 'checkedAt', 'count', 'partial', 'error') if k in source}
-        row['pages'] = [{k: page[k] for k in ('url', 'ok', 'count', 'errorType', 'checkedAt') if k in page}
+        row['pages'] = [{k: page[k] for k in ('url', 'ok', 'count', 'errorType', 'checkedAt', 'project', 'region') if k in page}
                         for page in source.get('pages', [])[:3]]
         result['sources'].append(row)
     return result
@@ -359,7 +360,8 @@ def parse_detail(source, item):
 
 def fetch(url):
     request = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0 (compatible; PersonalHomeWatch/1.0)', 'Accept': 'text/html'})
-    for attempt in range(2):
+    attempts = 1 if urllib.parse.urlsplit(url).hostname == 'wap.5i5j.com' else 2
+    for attempt in range(attempts):
         try:
             with urllib.request.urlopen(request, timeout=18) as response:
                 raw = response.read(MAX_PAGE + 1)
@@ -371,10 +373,10 @@ def fetch(url):
                 return raw.decode(encoding, errors='replace')
         except urllib.error.HTTPError as error:
             # Never retry an access denial, rate limit or challenge.
-            if attempt or error.code not in (500, 502, 503, 504):
+            if attempt + 1 == attempts or error.code not in (500, 502, 503, 504):
                 raise
         except (TimeoutError, urllib.error.URLError):
-            if attempt:
+            if attempt + 1 == attempts:
                 raise
 
 
@@ -382,6 +384,9 @@ def sources():
     result = [dict(id='new-' + slug, name=f'房天下 · {district}新房', district=district, kind='new',
                    url=f'https://hz.newhouse.fang.com/house/s/{slug}/', maxPages=3)
               for slug, district in [('xihu', '西湖'), ('yuhang', '余杭'), ('shangcheng', '上城')]]
+    for slug, district, area in [('xihu','西湖',3971), ('yuhang','余杭',3965), ('shangcheng','上城',3964)]:
+        result.append(dict(id='iw-' + slug, name=f'我爱我家 · {district}新房', district=district,
+                           kind='new', parser='iw', url=f'https://wap.5i5j.com/hz/loupan/a{area}/'))
     for key, name, aliases, district, region in [
         ('xixiyuecheng', '西溪悦城', ['西溪悦城'], '余杭', '西溪'),
     ]:
@@ -423,12 +428,112 @@ def sources():
     return result
 
 
+# The district list supplies property type and location. Only a single, named
+# floor plan may supply its own size and quoted total. Never mix these quotes
+# into the price history of a different platform or another floor plan.
+IW_PROJECT = re.compile(r'https://wap\.5i5j\.com/hz/loupan/(\d+)\.html')
+
+
+def iw_projects(html, config):
+    tree = Tree(html).root
+    district = config['district']
+    listing = tree.first(cls='loupanlist_box')
+    cards = list(listing.all(cls='lplist_con'))
+    if '杭州' + district + '新楼盘' not in tree.first('title').text() or not cards:
+        raise ValueError('Unexpected district list')
+    projects = {}
+    for card in cards:
+        link = card.first('h2').first('a')
+        url = urllib.parse.urljoin(config['url'], link.attrs.get('href', ''))
+        location = card.first(cls='weizhi').text().split('/')
+        areas = area_range(card.first(cls='mianji').text())
+        if (not IW_PROJECT.fullmatch(url) or location[:2] != ['普通住宅', district]
+                or card.first(cls='shou_type_tag').text() != '在售' or not link.text()
+                or not areas or areas[1] < 110):
+            continue
+        projects[url] = dict(minimum=areas[0], url=url, project=link.text(), region=location[2] if len(location)>2 else '')
+    # Prefer projects whose entire advertised range qualifies.
+    return sorted(projects.values(), key=lambda p: p["minimum"] < 110)[:2]
+
+
+def iw_plans(html, config, project):
+    tree = Tree(html).root
+    name, url = project['project'], project['url']
+    match = IW_PROJECT.fullmatch(url)
+    title = tree.first('title').text()
+    if (not match or '杭州我爱我家新房' not in title or name not in title
+            or tree.first('h1', 'loupan_tit').text() != name):
+        raise ValueError('Unexpected project')
+    fields = {c.first(cls='info_left').text():c.first(cls='info_right').text()
+              for c in tree.all(cls='info_item')}
+    address = fields.get('楼盘地址', '')
+    if re.search(r'(西湖|上城|余杭)区', address) and config['district']+'区' not in address:
+        raise ValueError('District mismatch')
+    cards = list(tree.first(cls='huxing_box').all('a', 'hx_con'))
+    if not cards:
+        raise ValueError('No published floor plans')
+    rows = []
+    for card in cards:
+        plan = re.fullmatch(r'/hz/loupan/huxingxiangqing_new_(\d+)\.html', card.attrs.get('href',''))
+        layout = card.first(cls='tit').text()
+        area = re.match(r'建面\s*(\d+(?:\.\d+)?)\s*(?:平|㎡)',card.first(cls='hx_mj_cx').text())
+        price = re.fullmatch(r'(\d+(?:\.\d+)?)\s*万/套',card.first(cls='hx_price').text())
+        if not (plan and area and re.fullmatch(r'[3-9]室\d厅[1-9]卫', layout)
+                and card.first(cls='shou_type_tag').text() == '在售'):
+            continue
+        size = float(area[1])
+        if not 110 <= size <= 2000:
+            continue
+        rows.append(dict(id=f'new-iw-{match[1]}-{plan[1]}', kind='new', name=name,
+                         district=config['district'], region=project['region'], address=address,
+                         url=url, sourcePage=url, source=config['id'], priceBasis='plan',
+                         unitPrice=None, total=positive(price[1]) if price else None,
+                         layout=layout, areas=[size,size], status='在售'))
+    return rows
+
+
+def read_iw(config, loader):
+    prior = config.get('resume', [])
+    if prior and prior[0].get('ok') and prior[0]['url'] == config['url']:
+        pages, projects = [dict(prior[0], reused=True)], prior[1:]
+    else:
+        try:
+            projects = iw_projects(loader(config['url']), config)
+        except Exception as exc:
+            return config, [], [dict(url=config['url'], ok=False, errorType=type(exc).__name__)]
+        pages = [dict(url=config['url'], ok=True, count=0)]
+    rows = {}
+    for project in projects:
+        if project.get('ok'):
+            pages.append(dict(project, reused=True))
+            continue
+        page = {key:project.get(key,'') for key in ('url','project','region')}
+        try:
+            if not IW_PROJECT.fullmatch(page['url']):
+                raise ValueError('Unexpected detail link')
+            found = iw_plans(loader(page['url']), config, page)
+            rows.update((x['id'],x) for x in found)
+            page.update(ok=True, count=len(found))
+        except Exception as exc:
+            page.update(ok=False, errorType=type(exc).__name__)
+        pages.append(page)
+    return config, list(rows.values()), pages
+
+
 def read_source(config, loader):
     """Bound pagination and retain page-level success for partial-failure recovery."""
+    if config.get('parser') == 'iw':
+        return read_iw(config, loader)
     url = config['url']
     pages, found = [], {}
+    # Resume the verified prefix only. Never fetch a URL supplied by the snapshot.
+    for part in config.get('resume', []):
+        if not part.get('ok') or part.get('url') != url:
+            break
+        pages.append(dict(part, reused=True))
+        url = config['url'] + f'b9{len(pages) + 1}/'
     parser = parse_new if config['kind'] == 'new' else (parse_resale_list if config.get('parser') in ('list', 'community') else parse_resale)
-    for page in range(1, config.get('maxPages', 1) + 1):
+    for page in range(len(pages) + 1, config.get('maxPages', 1) + 1):
         try:
             source = loader(url)
             rows = parser(source, config)
@@ -548,6 +653,26 @@ def bounded_loader(loader):
     return load
 
 
+def retained_candidates(items, checked):
+    """Keep current results first, interrupted sources second, absences last."""
+    cutoff = (dt.datetime.fromisoformat(checked) - dt.timedelta(days=7)).isoformat()
+    current, stale, missing = [], [], []
+    for item in items:
+        if not candidate_fits(item):
+            continue
+        if item.get('missing'):
+            if item['checkedAt'] >= cutoff:
+                missing.append(item)
+        elif item.get('stale'):
+            stale.append(item)
+        else:
+            current.append(item)
+    current.sort(key=lambda x: not x['source'].startswith('resale-watch-'))
+    for values in (stale, missing):
+        values.sort(key=lambda x: x['checkedAt'], reverse=True)
+    return (current + stale + missing[:MAX_MISSING])[:MAX_ITEMS]
+
+
 def collect(previous=None, loader=fetch, failed_only=False):
     loader = bounded_loader(loader)
     previous = previous or {}
@@ -555,6 +680,7 @@ def collect(previous=None, loader=fetch, failed_only=False):
     old_sources = {x['id']: x for x in previous.get('sources', [])}
     checked = stamp()
     fresh, checks, outcomes = {}, [], {}
+    reused = set()
 
     configs = sorted(sources(), key=lambda s: not s['id'].startswith('resale-watch-'))
     if failed_only:
@@ -564,22 +690,32 @@ def collect(previous=None, loader=fetch, failed_only=False):
             if prior.get('ok'):
                 checks.append(prior)
                 outcomes[cfg['id']] = None
-        configs = [cfg for cfg in configs if cfg['id'] not in outcomes]
+        configs = [dict(cfg, resume=old_sources[cfg['id']].get('pages', []))
+                   for cfg in configs if cfg['id'] in old_sources and cfg['id'] not in outcomes]
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
         for config, found, pages in pool.map(lambda c: read_source(c, loader), configs):
             success = all(p['ok'] for p in pages)
             old_check = old_sources.get(config['id'], {})
             old_pages = {p['url']: p for p in old_check.get('pages', [])}
+            carried = 0
             for page in pages:
+                if page.pop('reused', False):
+                    reused.add((config['id'], page['url']))
+                    carried += page.get('count', 0)
+                    continue
                 page['checkedAt'] = checked if page['ok'] else old_pages.get(page['url'], {}).get('checkedAt')
             check = {'id': config['id'], 'name': config['name'], 'url': config['url'], 'attemptedAt': checked,
                      'ok': success, 'checkedAt': checked if success else old_check.get('checkedAt'),
-                     'count': len(found), 'pages': pages}
+                     'count': carried + len(found), 'pages': pages}
             if not success:
                 check['partial'] = any(p['ok'] for p in pages)
                 check['error'] = '部分页面未更新，保留其上次结果' if check['partial'] else '本次读取失败，保留上次结果'
             # Deduplicate across pages and overlapping sources before marking absences.
             for item in found:
+                prior = old_items.get(item['id'], {})
+                if (not prior.get('stale') and not prior.get('missing') and
+                        (prior.get('source'), prior.get('sourcePage')) in reused):
+                    continue
                 if item['id'] in fresh:
                     if not fresh[item['id']].get('region'):
                         fresh[item['id']]['region'] = item.get('region', '')
@@ -602,7 +738,8 @@ def collect(previous=None, loader=fetch, failed_only=False):
     for item in old_items.values():
         if item['id'] in fresh:
             continue
-        if failed_only and old_sources.get(item['source'], {}).get('ok'):
+        if failed_only and (old_sources.get(item['source'], {}).get('ok') or
+                ((item['source'], item.get('sourcePage')) in reused and not item.get('stale'))):
             retained.append(item)
             continue
         outcome = outcomes.get(item['source'])
@@ -643,16 +780,11 @@ def collect(previous=None, loader=fetch, failed_only=False):
                 yunyao['crossCheck'] = dict(old, stale=True)
             check['error'] = '本次状态核对失败'
         checks.append(check)
-    # Keep a bounded history of items that fell off the sampled pages.
-    cutoff = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=30)).isoformat()
-    items = [x for x in items if candidate_fits(x) and (not x.get('missing') or x['checkedAt'] >= cutoff)]
+    items = retained_candidates(items, checked)
     if not failed_only:
         enrich(items, loader)
-    # Keep named observations ahead of broad district samples at the snapshot cap.
-    items.sort(key=lambda x: (bool(x.get('missing') or x.get('stale')),
-                              not x['source'].startswith('resale-watch-')))
-    return {'schema': 1, 'updatedAt': checked, 'sources': checks, 'items': items[:MAX_ITEMS],
-            'coverage': '主选和补充小区按目标面积每天各查住宅列表前 30 条，采集时不限总价。另查西湖、余杭、上城新房各最多 3 页、部分板块 300–350 万住宅及西溪悦城。按房源编号去重，最多保留 1000 条，可能仍有重复或遗漏。',
+    return {'schema': 1, 'updatedAt': checked, 'sources': checks, 'items': items,
+            'coverage': '主选和补充小区按目标面积每天各查住宅列表前 30 条，采集时不限总价。另查西湖、余杭、上城新房各最多 3 页，我爱我家每区另核对最多 2 个在售普通住宅楼盘的公开户型。另查部分板块 300–350 万住宅及西溪悦城。按平台编号去重，最多 1000 条。未再出现的旧记录最多保留 7 天、共 120 条。不代表完整在售清单。',
             'notice': '每天北京时间 09:12 开始检查。页面报价不等于成交价或可售承诺，税费、车位和装修另核实。'}
 
 

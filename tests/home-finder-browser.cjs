@@ -21,10 +21,17 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
       {...item, id: "sold", name: "售罄新盘", status: "售罄"},
       {...item, id: "escape", name: '<img id="bad" src=x onerror="window.bad=1">', total: 400},
     ]};
+    packet.sources.push({id:"new-xihu",name:"房天下 · 西湖新房",url:item.url,ok:false,partial:true,
+      pages:[{ok:true,checkedAt:now},{ok:false,errorType:"TimeoutError"}]});
     let fail = false;
     await page.route("**/data/home-candidates.json", route => fail ? route.abort() : route.fulfill({json: packet}));
     await page.goto(base + "/homes/#sync=test-retired-fragment");
     await page.evaluate(() => window.homeCandidatesReady);
+    await page.locator('[data-focus="new"]').click();
+    assert.equal(await page.inputValue("#candidate-kind"), "new");
+    assert.equal(await page.inputValue("#candidate-budget"), "");
+    assert.match(await page.locator("#candidate-message").innerText(),/西湖新房部分更新/);
+    assert.match(await page.locator("#candidate-sources").textContent(),/第2页 超时/);
     await page.selectOption("#candidate-community", "all");
     await page.fill("#candidate-budget", "350");
     await page.locator("#candidate-budget").dispatchEvent("change");

@@ -276,7 +276,7 @@ window.NewsMarketViews = function (context) {
       ${data.checkedAt ? `<p class="price-published housing-checked">最近检查 ${escape(formatTime(data.checkedAt))}（北京时间）；数据日期以各项统计期为准。</p>` : ""}
       <div class="housing-links" aria-label="楼盘信息查询">
         <button type="button" class="text-button" data-housing-jump>楼盘动态 ↓</button>
-        <a href="https://xinpan.zjol.com.cn/loupan/" target="_blank" rel="noopener noreferrer">住在杭州楼盘库 ↗</a>
+        <a href="https://wap.5i5j.com/hz/loupan/" target="_blank" rel="noopener noreferrer">我爱我家新房 ↗</a>
         <a href="https://zzhz.zjol.com.cn/yaohao/" target="_blank" rel="noopener noreferrer">登记查询 ↗</a>
         <a href="https://hz.newhouse.fang.com/house/s/" target="_blank" rel="noopener noreferrer">房天下新房 ↗</a>
       </div>

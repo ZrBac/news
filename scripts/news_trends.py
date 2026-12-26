@@ -336,7 +336,10 @@ def collect(previous, articles, now, get=fetch):
     state = {'schema': 1, 'updatedAt': stamp(now), 'platforms': boards,
              'searches': dict(sorted(searches.items(), key=lambda pair: pair[1]['checkedAt'], reverse=True)[:300])}
     status = {key: SOURCE[key] for key in ('id', 'name', 'category', 'home', 'color')}
-    status.update(checkedAt=stamp(now), status='ok' if any(fresh(b, now) for b in boards.values()) and not errors else 'unavailable',
+    fresh_count = sum(fresh(board, now) for board in boards.values())
+    usable = bool(incoming) or (fresh_count and (not topics or errors < len(topics)))
+    status.update(checkedAt=stamp(now), status='ok' if usable else 'unavailable',
+                  partial=bool(usable and (errors or fresh_count < len(boards))), failedLookups=errors,
                   fetchedCount=len(incoming), latestAt=max((a['publishedAt'] for a in incoming), default=None),
                   durationMs=round((time.monotonic() - started) * 1000))
     print(f'Hot lists: {sum(fresh(b, now) for b in boards.values())}/4 fresh; {len(topics)} topic lookups; {len(incoming)} dated reports.')

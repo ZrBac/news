@@ -103,6 +103,32 @@ window.NewsMarketViews = function (context) {
         ? "—"
         : `约 ${result.replace(/\B(?=(\d{3})+\.)/g, ",")} ${reverse ? exchangeNames[exchangeCurrency] : "元"}`;
   }
+  function bindTarget(info) {
+    const key = "news-fx-target-v1-" + exchangeCurrency;
+    const field = $("#fx-target"), result = $("#fx-target-result");
+    try { field.value = localStorage.getItem(key) || ""; } catch {}
+    function update(save) {
+      const value = field.value.trim();
+      const invalid = !!value && (!/^(?:\d{1,4}(?:\.\d{1,6})?|\.\d{1,6})$/.test(value) || Number(value) <= 0);
+      const verified = info.verified && !info.stale;
+      const reached = !!value && !invalid && verified && Number(info.latest.rate.toFixed(6)) <= Number(value);
+      field.setAttribute("aria-invalid", String(invalid));
+      result.classList.toggle("target-met", reached);
+      result.textContent = invalid ? "请输入正数，最多 4 位整数、6 位小数。"
+        : !value ? "低于或等于目标时高亮，仅保存在本机。"
+        : !verified ? "报价待更新，暂停目标提醒。"
+        : reached ? "已达到目标汇率" : "尚未达到目标汇率";
+      if (!invalid && save) {
+        try {
+          if (value) localStorage.setItem(key, value);
+          else localStorage.removeItem(key);
+        } catch { result.textContent += " 本机无法保存。"; }
+      }
+    }
+    field.oninput = () => update(true);
+    $("#fx-clear-target").onclick = () => { field.value = ""; update(true); field.focus(); };
+    update(false);
+  }
   function renderExchangeRates() {
     const panel = $("#exchange-rates");
     const active = state.view === "exchange";
@@ -175,6 +201,12 @@ window.NewsMarketViews = function (context) {
       <p class="fx-unit">1 ${name}兑人民币</p><p class="fx-value">${rateText(info.latest.rate)} <small>元</small></p>
       <p class="price-published">报价日期 ${escape(info.latest.date)} · 每日参考汇率</p><p class="fx-status">${status}</p>
       ${info.complete ? `<p class="price-published">30天区间最低 ${rateText(info.min)} · 最高 ${rateText(info.max)} · 均值 ${rateText(info.mean)}${info.position === null ? "" : " · 当前位于区间的 " + info.position + "%"}<br> ${escape(info.windowStart)} 至 ${escape(info.windowEnd)} · ${info.samples} 个报价日</p>` : ""}</section>
+      <div class="fx-target">
+        <label for="fx-target">目标汇率 · 1 ${name}兑人民币</label>
+        <div><input id="fx-target" type="text" inputmode="decimal" autocomplete="off" placeholder="选填" aria-describedby="fx-target-result"/>
+        <button id="fx-clear-target" type="button" class="text-button">清除</button></div>
+        <p class="price-published" id="fx-target-result" role="status"></p>
+      </div>
       <section class="fx-converter" aria-labelledby="fx-converter-title">
         <h2 id="fx-converter-title">金额换算</h2>
         <button class="text-button" type="button" id="fx-reverse">${reverse ? "改为" + name + "换人民币" : "改为人民币换" + name}</button>
@@ -203,6 +235,7 @@ window.NewsMarketViews = function (context) {
       <p>随网站自动检查更新，来源通常在欧洲工作日每日发布一次。周末及休市日不新增报价，图表只连接已公布的数据点。</p>
       <p>提醒比较截至最新报价日期的30个自然日（含当天），达到或并列最低均高亮；按六位小数比较，历史不足、获取失败或报价超过4天时暂停提醒。</p>
       ${data.checkedAt ? `<p>最近检查 ${escape(formatTime(data.checkedAt))}（北京时间）；检查时间不代表新报价。</p>` : ""}</div>`;
+    bindTarget(info);
     updateExchangeConversion();
   }
   function housingNews() {

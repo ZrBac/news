@@ -136,8 +136,30 @@
       <ul>${c.samples.map(s => `<li><strong>${esc(s.date)} · ${esc(s.area)}㎡ · ${s.total == null ? "金额未披露" : esc(s.total)+" 万"}</strong>
         <br>${esc([s.layout,s.detail,s.other,s.prior ? "早期资料" : ""].filter(Boolean).join(" · "))}　${references(s.links)}</li>`).join("")}</ul></details>`;
   }
+  function listingTrend(c) {
+    const rows = feed.watchTrends?.[c.id];
+    if (!Array.isArray(rows)) return "";
+    const cutoff = new Date(Date.now() + 8 * 3600000 - 29 * 86400000).toISOString().slice(0,10);
+    const days = rows.filter(row => Array.isArray(row) && row[0] >= cutoff &&
+      Array.isArray(row[1]) && row[1].length && row[1].every(Number.isFinite) &&
+      Number.isInteger(row[2]) && Number.isInteger(row[3]));
+    if (!days.length) return "";
+    function median(prices) {
+      const sorted = prices.slice().sort((a,b) => a-b), mid = Math.floor(sorted.length/2);
+      return number((sorted[mid] + sorted[sorted.length-1-mid])/2);
+    }
+    const prices = days.flatMap(d => d[1]);
+    const added = days.reduce((sum,d) => sum+d[2],0), drops = days.reduce((sum,d) => sum+d[3],0);
+    const latest = days[days.length-1], diff = number(median(latest[1])-median(days[0][1]));
+    const movement = days.length > 1 ? `首末两次挂牌中位数${diff > 0 ? "增加 "+diff+" 万" : diff < 0 ? "减少 "+(-diff)+" 万" : "持平"}` : "仅有一天样本，暂不比较涨跌";
+    return `<details class="watch-trend"><summary>近 30 天挂牌中位数 ${median(prices)} 万 · 已记录 ${days.length} 天<br>新收录 ${added} 套 · 降价 ${drops} 次</summary>
+      <p>${movement}。最近采样 ${esc(latest[0])}。</p>
+      <p class="home-muted">按小区采集面积范围内的每日挂牌样本统计，不限预算。同一套每天计一次，降价按套按日计。仅列有有效样本的日期，样本变化也会影响中位数。</p>
+      <ul>${[...days].reverse().map(([day,values,added,drops]) => `<li>${esc(day.slice(5))} · ${values.length} 套 · 中位 ${median(values)} 万 · 新增 ${added} · 降价 ${drops}</li>`).join("")}</ul></details>`;
+  }
   function profileCard(c) {
     return `<div class="watch-community">
+      ${listingTrend(c)}
       <p>${esc(c.note)}</p>
       <details class="watch-params"><summary>楼栋与小区参数</summary>
         <dl>${[["总高参考",c.height],["建成 / 交付",c.built],["容积率",c.density],["绿化率",c.green],["车位 / 户",c.parking]].map(([key,value]) =>
@@ -330,7 +352,7 @@
       }
     }
     const rank = c => (unavailable(c) || c.stale ? 1000 : 0) +
-      (target(c) ? H.recentChange(c)?.rank === 0 ? 0 : confirmed(c) ? 1 : 2 : community(c) ? 10 : c.kind === "new" ? 100 : 110);
+      (target(c) ? H.recentChange(c)?.rank === 0 ? 0 : H.recentChange(c)?.rank === 1 ? 1 : confirmed(c) ? 2 : 3 : community(c) ? 10 : c.kind === "new" ? 100 : 110);
     items.sort((a,b) => rank(a) - rank(b) || (amount(a) || Infinity) - (amount(b) || Infinity));
     const groups = new Map(), groupFor = new Map();
     function addGroup(key, group, name) {

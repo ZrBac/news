@@ -106,7 +106,7 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     });
     await page.reload({ waitUntil: "domcontentloaded" });
     await page.locator(".article").first().waitFor();
-    assert.match(await page.locator("#load-notice").innerText(), /后台检查/);
+    assert(await page.locator("#load-notice").isHidden(), "normal cached loads stay quiet");
     await page.locator('[data-filter="sports"]').first().click();
     releaseStatus();
     await page.evaluate(() => window.newsInitialLoad);

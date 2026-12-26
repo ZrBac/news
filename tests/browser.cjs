@@ -182,6 +182,8 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     await page.click(".save-button");
     await page.click('[data-filter="sports"]');
 
+    await openNewsFilters(page);
+    if (!await page.locator("#sources-trigger").isVisible()) await page.locator(".reading-options > summary").click();
     await page.click("#sources-trigger");
     const publishedSources = (
       await (await page.request.get(base + "/data/news.json")).json()

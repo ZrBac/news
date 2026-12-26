@@ -7,7 +7,9 @@
   const assetJobs = new Map();
   const active = new WeakMap();
   const stale = new WeakMap();
+  const supplemental = {models:"modelReleases", gaming:"gamingArticles", tech:"techAlternates"};
   const keys = {
+    ...Object.fromEntries(Object.entries(supplemental).map(([view, key]) => [view, [key]])),
     local: ["weekendArticles", "weekendGuide", "eveningWeather", "placeUpdates", "editorial"],
     tonight: ["eveningWeather", "editorial"], weekend: ["editorial"],
     library: ["weekendArticles", "weekendGuide", "placeUpdates", "editorial", "outingSources"],
@@ -70,7 +72,8 @@
         if (saved?.path === path && saved.value) return saved;
         if (!navigator.onLine && saved?.value) return saved;
         const value = await request(path, {}, 15000);
-        if (!value || typeof value !== "object" || Array.isArray(value))
+        if (!value || typeof value !== "object" || Array.isArray(value) ||
+            (supplemental[view] && !Array.isArray(value[supplemental[view]])))
           throw new Error("栏目数据无效");
         try { localStorage.setItem(key, JSON.stringify({path, value})); } catch (_) {}
         return {path, value};
@@ -82,13 +85,14 @@
   }
   function prepare(view, data, request) {
     if (!keys[view] || !data) return null;
+    if (supplemental[view] && (!data.sections?.[view] || data.toolOnly)) return null;
     let jobs = active.get(data);
     if (!jobs) { jobs = new Map(); active.set(data, jobs); stale.set(data, new Set()); }
     const old = stale.get(data);
     if (navigator.onLine && old.delete(view)) jobs.delete(view);
     if (!jobs.has(view)) {
       const path = data.sections?.[view];
-      const job = Promise.all([assetsFor(view), path ? packet(view, path, request) : null]).then(([, result]) => {
+      const job = Promise.all([supplemental[view] ? null : assetsFor(view), path ? packet(view, path, request) : null]).then(([, result]) => {
         const section = result?.value;
         if (result && result.path !== path) old.add(view);
         if (section) for (const key of keys[view]) {
@@ -108,6 +112,14 @@
     const snapshot = {...data, editorial:{...data.editorial}};
     for (const [view, fields] of Object.entries(keys)) {
       if (!data.sections[view]) continue;
+      if (supplemental[view]) {
+        // Keep the small list from the initial packet. Full lists already
+        // have their own per-section offline store.
+        const key = supplemental[view];
+        const known = new Set([...data.articles, ...(data.briefArticles || [])].map(a => a.id));
+        if (Array.isArray(data[key])) snapshot[key] = data[key].filter(a => known.has(a.id));
+        continue;
+      }
       for (const field of fields) if (field !== "editorial") delete snapshot[field];
     }
     if (data.sections.local)

@@ -133,6 +133,7 @@
     const candidates = trip.picks.concat(trip.alternatives || []).filter((p) => {
       if (!p || typeof p !== "object") return false;
       const weather = forecast(trip, p);
+      if (/演唱会|音乐会|协奏曲欣赏/.test(p.name)) return false;
       if (!p.discovery && /剧院|剧场|话剧|音乐剧/.test(p.name)) return false;
       if (p.discovery && (p.performance || /话剧|舞台剧|音乐剧|脱口秀|即兴喜剧|相声专场|戏剧演出|舞剧/.test(p.name)) &&
           (!p.sessionTime || !(url(p.bookingUrl) || p.facts?.some(f => f.kind === "booking")))) return false;
@@ -153,6 +154,17 @@
     const combined = [], used = new Set();
     const kind = p => p.kind || (p.discovery ? /手作|手工|工坊|缝纫/.test(p.name)?'手作':p.type : p.type==='rainy' ? /手作|手工|拼豆|陶艺|缝纫/.test(p.name)?'手作':/剧院|剧场|话剧/.test(p.name)?'culture':/书店|图书馆/.test(p.name)?'阅读':'运动' : p.type);
     const ranked = [...picks.filter(confirmed), ...picks.filter(p => !confirmed(p)), ...backups];
+    // Prefer something possible today. Rotate broad activities before
+    // filling in subtypes such as two different kinds of cultural events.
+    ranked.sort((a,b) => Number(b.day === today) - Number(a.day === today));
+    const types = new Set();
+    for (const p of ranked) {
+      const type = p.type === "rainy" ? kind(p) : p.type || kind(p);
+      if (!types.has(type) && !used.has(kind(p))) {
+        combined.push(p); types.add(type); used.add(kind(p));
+      }
+      if (combined.length === 3) break;
+    }
     for (const p of ranked) {
       if (!used.has(kind(p))) { combined.push(p); used.add(kind(p)); }
     }
@@ -185,7 +197,7 @@
       return `<li data-trip-key="${esc(key)}" data-outing-id="${esc(p.id)}"${index >= 3 ? ` data-trip-extra${moreOpen ? "" : " hidden"}` : ""}>
         <p class="trip-kind">${primary?"限时活动":window.OutingLibrary.newlyAdded(p, now)?"新收录":"常设去处"} · ${esc({indoor:"室内",outdoor:"室外",mixed:"含室外区域",unknown:"场地待确认"}[p.setting] || "场地待确认")}${p.weatherMode === "rain-break" ? " · 雨停可去" : ""}</p>
         <h3>${esc(p.name)}</h3><p class="trip-reason">${esc(lead.slice(0,110))}</p>
-        <p class="trip-location">${esc(p.day.slice(5).replace('-','/'))}${p.sessionTime ? " " + esc(p.sessionTime) : ""}${p.area && p.name.includes(p.area) ? "" : " · "+esc(p.area || region.name)}</p>
+        <p class="trip-location">${p.day === today ? "今天 · " : ""}${esc(p.day.slice(5).replace('-','/'))}${p.sessionTime ? " " + esc(p.sessionTime) : ""}${p.area && p.name.includes(p.area) ? "" : " · "+esc(p.area || region.name)}</p>
         <div class="trip-actions"><details class="trip-details"${expanded.has(key) ? " open" : ""}><summary>详情</summary>
           <p class="trip-weather">${esc(region.name)} · ${esc(p.day.slice(5))} ${esc(weatherNames[w.code] || "天气预报")} ${esc(Math.round(w.low))}—${esc(Math.round(w.high))}℃ · 降水概率 ${esc(w.rainProbability)}%</p>
           <p class="trip-note">预报获取于 ${esc(formatTime(trip.weather.updatedAt))}</p>

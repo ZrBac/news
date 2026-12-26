@@ -54,7 +54,12 @@ class FeedTests(unittest.TestCase):
                 self.assertEqual(articles, [])
                 self.assertEqual(status['status'], 'unavailable')
         with patch.object(collector, 'fetch', side_effect=TimeoutError):
-            self.assertEqual(collector.collect(source, self.now)[1]['status'], 'unavailable')
+            status = collector.collect(source, self.now)[1]
+            self.assertEqual(status['status'], 'unavailable')
+            self.assertEqual(status['failureKind'], 'timeout')
+        with patch.object(collector, 'fetch', side_effect=collector.urllib.error.HTTPError(
+                source['url'], 429, 'error', {}, None)):
+            self.assertEqual(collector.collect(source, self.now)[1]['failureKind'], 'limited')
 
     def test_google_redirect_uses_publisher_url_and_rejects_unsafe_responses(self):
         url = 'https://news.google.com/rss/articles/CBMiExample?oc=5'
@@ -747,7 +752,7 @@ class BuildTests(unittest.TestCase):
                     expected = (ROOT / 'news/assets' / f'{name}.{extension}').read_bytes()
                     if name == 'app':
                         expected = b'\n'.join((ROOT / 'news/assets' / script).read_bytes()
-                                              for script in ('outings-profile.js','market-views.js','app.js'))
+                                              for script in ('outings-profile.js','market-views.js','brief.js','app.js'))
                     self.assertEqual((output / match.group(0).lstrip('/')).read_bytes(), expected)
                 # Hourly news publications must not force a new application-shell update.
                 data.write_text(json.dumps({'articles': [], 'updatedAt': '2026-09-24T07:00:00Z'}))

@@ -28,7 +28,10 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
       story("new", "finance", {trend: [signal({platform: "cls-hot", name: "财联社热门", previousRank: null, new: true})]}),
       story("major", "livelihood", {briefPriority: 3}),
     ]);
-    data.briefArticles = []; data.modelReleases = []; data.housingArticles = []; data.gamingArticles = [];
+    data.articles.find(a => a.id === "major").briefEvent = "notice-holidays-2027";
+    data.briefArticles = [story("prior-notice", "livelihood", {briefEvent:"notice-holidays-2027",
+      publishedAt:new Date(Date.now()-86400000).toISOString()})];
+    data.modelReleases = []; data.housingArticles = []; data.gamingArticles = [];
     data.trends = {schema: 1, platforms: ["baidu", "weibo", "thepaper", "cls-hot"].map(id => ({id, status: "ok", observedAt: now}))};
     await page.route("**/data/reader.json*", route => route.fulfill({json: data}));
     await page.goto(base + "/#brief");
@@ -41,6 +44,8 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     assert.equal(await page.locator('[data-article-id="new"] .trend-label').innerText(), "新上榜");
     assert.equal(ids.length, 10);
     assert(new Set(await page.locator(".category-label").allTextContents()).size >= 7);
+    assert.match(await page.locator("#result-count").innerText(), /今日变化.*跟进.*升温/);
+    assert.match(await page.locator('[data-article-id="major"] .article-meta').innerText(), /今日跟进/);
     assert.match(await page.locator("#view-note").innerText(), /4\/4/);
     for (const width of [320, 390, 1440]) {
       await page.setViewportSize({width, height: 844});

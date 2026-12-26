@@ -219,7 +219,15 @@ class TrendTests(unittest.TestCase):
         self.assertEqual(incoming, [])
         self.assertEqual(status['status'], 'ok')
         self.assertEqual(len(first['searches']), 12)
-        queried = set(calls[4:])  # Parallel result order is immaterial below.
+        queried = set(calls[4:])
+        def mixed(url):
+            if url.startswith('https://news.google.') and 'baidu' in url:
+                raise OSError('one provider failed')
+            return get(url)
+        _, _, mixed_status = trends.collect(None, [], self.now, mixed)
+        self.assertEqual(mixed_status['status'], 'ok')
+        self.assertTrue(mixed_status['partial'])
+        self.assertGreater(mixed_status['failedLookups'], 0)
         calls.clear()
         second, _, _ = trends.collect(first, [], self.now + timedelta(minutes=5), get)
         self.assertTrue(queried.isdisjoint(calls), 'cached empty searches should not repeat')

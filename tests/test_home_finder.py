@@ -69,6 +69,22 @@ class CandidateTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             collector.public_snapshot(seed)
 
+    def test_listing_trends_are_daily_in_beijing_and_never_forward_fill(self):
+        now = dt.datetime.fromisoformat("2026-12-26T16:30:00+00:00")
+        stamp = now.isoformat()
+        source = dict(id="resale-watch-qiushili", checkedAt=stamp, ok=True)
+        row = dict(source=source["id"], checkedAt=stamp, firstSeen=stamp, total=320, priceBasis="listing",
+                   history=[dict(at=stamp, changes={"total": {"from": 330, "to": 320}})])
+        data = dict(sources=[source], items=[row, dict(row, stale=True), dict(row, missing=True)])
+        previous = {"qiushili": [["2026-11-27", [333], 0, 0], ["2026-11-28", [321], 1, 0]],
+                    "private": [["2026-12-26", [1], 0, 0]]}
+        result = collector.listing_trends(previous, data, now)
+        self.assertEqual(result, {"qiushili": [["2026-11-28", [321], 1, 0], ["2026-12-27", [320], 1, 1]]})
+        self.assertEqual(collector.listing_trends(result, data, now), result)
+        source.update(ok=False)
+        self.assertEqual(collector.listing_trends(result, data, now + dt.timedelta(days=1))["qiushili"],
+                         [["2026-12-27", [320], 1, 1]])
+
     def test_public_snapshot_never_publishes_notebook_fields(self):
         value = json.loads((Path(__file__).resolve().parents[1] / 'news/home-candidates.json').read_text())
         value.update(homes=['private'], profile={'private': True}, token='private', notebook='private')

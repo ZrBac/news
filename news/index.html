@@ -128,7 +128,6 @@
         <button id="refresh-news" title="请求抓取并发布最新新闻">
           刷新资讯
         </button>
-        <button id="sources-trigger">来源状态</button>
       </div>
 
       <div class="main-layout">
@@ -252,7 +251,7 @@
             <button id="category-more" aria-controls="category-picker" aria-expanded="false">更多</button>
             <div id="category-picker" hidden>
               <div id="category-options"></div>
-              <p>选择栏目直接打开，点星号可置顶，最多 3 个，仅保存在本机。</p>
+              <p>点星号置顶，最多 3 个。常看的栏目会自动靠前，仅保存在本机。</p>
             </div>
           </div>
           <div class="filter-row">
@@ -298,6 +297,7 @@
           <details class="reading-options">
             <summary>阅读设置</summary>
             <div class="reading-controls">
+              <button class="text-button" id="sources-trigger">来源状态</button>
               <label
                 >字号
                 <select id="reading-size">

@@ -1,3 +1,4 @@
+const openNewsFilters = require("./open-news-filters.cjs");
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
 const assert = require("node:assert/strict");
 const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8769";
@@ -12,13 +13,16 @@ const legacy = require("./legacy-safari.cjs");
     ).json();
     await request.close();
     const sources = structuredClone(latest.sources);
-    // Only the three controlled conditions below should affect this fixture;
+    // Only the four controlled conditions below should affect this fixture;
     // a real publisher's temporary outage must not change its expected rows.
-    for (const source of sources) source.status = "ok";
+    for (const source of sources) Object.assign(source, {status:"ok", partial:false, deferred:false});
+    const hot = sources.find(s => s.id === "hot-discovery");
+    Object.assign(hot, {status:"unavailable", fetchedCount:5});
     const [busy, quiet, failed] = sources.slice(0, 3);
     quiet.fetchedCount = 0;
     quiet.latestAt = null;
     failed.status = "unavailable";
+    failed.failureKind = "timeout";
     const updatedAt = latest.updatedAt;
     const startedAt = new Date(
       Date.parse(updatedAt) - 9 * 86400000,
@@ -89,6 +93,8 @@ const legacy = require("./legacy-safari.cjs");
         0,
         "statistics must not compete with initial news loading",
       );
+      await openNewsFilters(page);
+      if (!await page.locator("#sources-trigger").isVisible()) await page.locator(".reading-options > summary").click();
       await page.click("#sources-trigger");
       await page.waitForFunction(() =>
         document
@@ -97,6 +103,8 @@ const legacy = require("./legacy-safari.cjs");
       );
       assert.equal(reads, 1);
       assert.equal(await page.locator(".source-row").count(), sources.length);
+      assert.match(await page.locator('[data-source-id="hot-discovery"] .source-status').innerText(), /部分更新.*5 条/);
+      assert.match(await page.locator(`[data-source-id="${failed.id}"] .source-status`).innerText(), /连接超时/);
       const busyRow = page.locator(`[data-source-id="${busy.id}"]`);
       assert.match(await busyRow.textContent(), /100 条/);
       assert.match(await busyRow.textContent(), /65%/);
@@ -132,7 +140,7 @@ const legacy = require("./legacy-safari.cjs");
         quiet.id,
       );
       await page.check("#source-quality-attention");
-      assert.equal(await page.locator(".source-row").count(), 3);
+      assert.equal(await page.locator(".source-row").count(), 4);
       await page.uncheck("#source-quality-attention");
       const category = sources.at(-1).category;
       await page.selectOption("#source-quality-category", category);
@@ -158,6 +166,8 @@ const legacy = require("./legacy-safari.cjs");
       await page.reload();
       await page.evaluate(() => window.newsInitialLoad);
       await context.setOffline(true);
+      await openNewsFilters(page);
+      if (!await page.locator("#sources-trigger").isVisible()) await page.locator(".reading-options > summary").click();
       await page.click("#sources-trigger");
       await page.waitForFunction(() =>
         document
@@ -194,6 +204,8 @@ const legacy = require("./legacy-safari.cjs");
     );
     await page.goto(base + "/#all");
     await page.evaluate(() => window.newsInitialLoad);
+    await openNewsFilters(page);
+    if (!await page.locator("#sources-trigger").isVisible()) await page.locator(".reading-options > summary").click();
     await page.click("#sources-trigger");
     await page.locator("[data-retry-quality]").waitFor();
     assert.match(

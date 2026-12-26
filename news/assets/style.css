@@ -1645,7 +1645,7 @@ dialog::backdrop {
   font-size: 14px;
   font-weight: 400;
 }
-.fx-alert {
+.fx-alert, #fx-target-result.target-met {
   background: #825c13;
   color: #fff;
   font-size: 12px;
@@ -1757,7 +1757,11 @@ dialog::backdrop {
   font-size: 13px;
   color: var(--secondary);
 }
-#fx-amount {
+.fx-target { margin: 16px 0; font-size: 14px; }
+.fx-target > div { display: flex; align-items: center; gap: 14px; margin: 6px 0; }
+#fx-target { max-width: 185px; }
+#fx-target-result.target-met { display: inline-block; }
+#fx-target, #fx-amount {
   box-sizing: border-box;
   width: 100%;
   min-height: 48px;
@@ -1768,7 +1772,7 @@ dialog::backdrop {
   color: var(--ink);
   font-size: 18px;
 }
-#fx-amount[aria-invalid="true"] {
+#fx-target[aria-invalid="true"], #fx-amount[aria-invalid="true"] {
   border-color: var(--accent);
 }
 #fx-converted {

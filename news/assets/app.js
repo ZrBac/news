@@ -600,104 +600,9 @@
       <h3><a href="${escape(articleUrl(article))}" aria-label="${escape(article.title)}" target="_blank" rel="noopener noreferrer">${headline}</a></h3>
       ${article.category === "local" ? outingSummary(article) : ""}
       ${summary ? `<p class="editorial-summary"${detail && !terms ? ' data-summary-source="article"' : ""}>${escape(summary)}</p>` : article.excerpt ? `<p${repeatsTitle ? ' class="repeated-excerpt"' : ""}>${escape(article.excerpt)}</p>` : ""}
-      <div class="article-meta">${isNew ? '<span class="since-visit" title="上次阅读后发布">新</span>' : ""}<span>${escape(source.name)}</span><time datetime="${escape(article.publishedAt)}" title="${escape(publishedTitle)}">${escape(publishedLabel)}</time><span class="category-label ${escape(article.category)}">${categoryNames[article.category]}</span>${article.modelStage === "preview" ? "<span>预览版</span>" : ""}${referenceLink}${trendBadge(article)}${read ? '<span class="read-label">已读</span>' : ""}</div>
+      <div class="article-meta">${state.view === "brief" && article.followUp ? '<span class="since-visit">今日跟进</span>' : ""}${isNew ? '<span class="since-visit" title="上次阅读后发布">新</span>' : ""}<span>${escape(source.name)}</span><time datetime="${escape(article.publishedAt)}" title="${escape(publishedTitle)}">${escape(publishedLabel)}</time><span class="category-label ${escape(article.category)}">${categoryNames[article.category]}</span>${article.modelStage === "preview" ? "<span>预览版</span>" : ""}${referenceLink}${trendBadge(article)}${read ? '<span class="read-label">已读</span>' : ""}</div>
       ${article.reports?.length ? `<details class="article-reports"><summary>其他 ${article.reports.length} 篇报道</summary>${article.reports.map((a) => `<a href="${escape(articleUrl(a))}" target="_blank" rel="noopener noreferrer">${escape(sourceFor(a).name)} · ${escape(a.title)}</a>`).join("")}</details>` : ""}
       </div>${outingRecord ? `<button class="text-button outing-save" data-outing-story="${escape(article.id)}" aria-pressed="${!!wanted}">${wanted?"已想去":"想去"}</button>` : `<button class="save-button${saved ? " saved" : ""}" data-save="${escape(article.id)}" aria-label="${saved ? "取消收藏" : "收藏"}：${escape(article.title)}" aria-pressed="${saved}" title="${saved ? "取消收藏" : "收藏文章"}">${icon("bookmark")}</button>`}</article>`;
-  }
-  function selectBrief(articles) {
-    const promotion = /限时抢购|低至[0-9一二三四五六七八九]+折|领券立减|点击抢购|招商加盟|品牌软文|优惠码|企业供稿|推广合作/;
-    articles = articles.filter(a => a.briefPriority === 3 || !promotion.test(a.title));
-    const rank = (article) => {
-      const meta = window.NewsEditorial?.metadata(article);
-      if (article.briefPriority === 3) return 3;
-      if (article.briefPriority === 0) return 0;
-      if (meta?.isBackground === true) return -1;
-      return Number.isInteger(meta?.priority) && meta.priority >= 0 && meta.priority <= 3 ? meta.priority : 1;
-    };
-    // Group after ranking so a lower-priority follow-up cannot hide the main
-    // announcement when it becomes the newest report of the same event.
-    articles = [...articles].sort((a, b) => rank(b) - rank(a) || trendScore(b) - trendScore(a) ||
-      Date.parse(b.publishedAt) - Date.parse(a.publishedAt));
-    if (window.NewsEditorial)
-      articles = window.NewsEditorial.group(articles, (a) => a.title.replace(/ - [^-]+$/, "").replace(/[\s\p{P}]/gu, "").toLowerCase());
-    const seen = new Set();
-    articles = articles.filter((a) => {
-      const title = a.title
-        .replace(/ - [^-]+$/, "")
-        .replace(/[\s\p{P}]/gu, "")
-        .toLowerCase();
-      if (seen.has(title)) return false;
-      seen.add(title);
-      return true;
-    });
-    // Reserve a few leading places for major events, even when several belong
-    // to one category. Fill the rest with a broad reading selection.
-    const selected = articles.filter((a) => rank(a) >= 3).slice(0, 3);
-    const selectedIds = new Set(selected.map((a) => a.id));
-    const represented = new Set(selected.map((a) => a.category));
-    const counts = {};
-    for (const article of selected)
-      counts[article.sourceId] = (counts[article.sourceId] || 0) + 1;
-    // Up to five distinct hot events, at most two per category. These are
-    // already grouped above; multiple reports never consume separate places.
-    let hotCount = selected.filter(a => trendScore(a) >= 16).length;
-    const hotCategories = {};
-    for (const article of selected.filter(a => trendScore(a) >= 16))
-      hotCategories[article.category] = (hotCategories[article.category] || 0) + 1;
-    const publisher = article => article.sourceId === "hot-discovery" ? sourceFor(article).name : article.sourceId;
-    const hotSources = {};
-    for (const article of selected)
-      hotSources[publisher(article)] = (hotSources[publisher(article)] || 0) + 1;
-    for (const article of [...articles].sort((a, b) => trendScore(b) - trendScore(a) || rank(b) - rank(a))) {
-      if (hotCount >= 5) break;
-      if (selectedIds.has(article.id) || rank(article) < 1 || trendScore(article) < 16 ||
-          (hotCategories[article.category] || 0) >= 2 || (hotSources[publisher(article)] || 0) >= 3) continue;
-      selected.push(article);
-      selectedIds.add(article.id);
-      represented.add(article.category);
-      hotCount++;
-      hotCategories[article.category] = (hotCategories[article.category] || 0) + 1;
-      hotSources[publisher(article)] = (hotSources[publisher(article)] || 0) + 1;
-      counts[article.sourceId] = (counts[article.sourceId] || 0) + 1;
-    }
-    const enough = articles.filter(a=>rank(a)>0).length >= 10;
-    const queues = [
-      "general",
-      "finance",
-      "livelihood",
-      "tech",
-      "ai",
-      "models",
-      "entertainment",
-      "gaming",
-      "sports",
-      "housing",
-    ]
-      .sort((a, b) => Number(represented.has(a)) - Number(represented.has(b)))
-      .map((category) => articles.filter((a) => a.category === category && !selectedIds.has(a.id) && (!enough || rank(a)>0)))
-      .filter((queue) => queue.length);
-    // If more than ten categories have news, rotate the starting category by
-    // calendar date so the last section is not permanently left out.
-    if (queues.length > 10) {
-      const offset =
-        Math.floor(
-          Date.parse((state.date || dayOf(Date.now())) + "T00:00:00Z") /
-            86400000,
-        ) % queues.length;
-      queues.push(...queues.splice(0, offset));
-    }
-    // Heat breaks ties within a category; category rotation and public notices
-    // still determine the mix. This is not a reproduction of any platform rank.
-    while (selected.length < 10 && queues.some((q) => q.length)) {
-      for (const q of queues) {
-        if (!q.length || selected.length >= 10) continue;
-        const best = q.findIndex((a) => (counts[a.sourceId] || 0) < 2);
-        const [article] = q.splice(best < 0 ? 0 : best, 1);
-        selected.push(article);
-        counts[article.sourceId] = (counts[article.sourceId] || 0) + 1;
-      }
-    }
-    return selected;
   }
   function hasSectionSnapshot(data = state.data) {
     return (
@@ -749,8 +654,9 @@
           [
             ...articles,
             ...(state.data.briefArticles || []),
-            ...(state.data.modelReleases || []),
-            ...(state.data.gamingArticles || []),
+            // Visiting a topical supplement should not reshuffle today's brief.
+            ...(state.data.sections?.models ? [] : state.data.modelReleases || []),
+            ...(state.data.sections?.gaming ? [] : state.data.gamingArticles || []),
           ].map((a) => [a.id, a]),
         ).values(),
       ].sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
@@ -782,7 +688,7 @@
     }
     if (window.NewsPersonal?.onlyUnread())
       articles = articles.filter((a) => !window.NewsPersonal.isRead(a.id));
-    if (state.view === "brief") return selectBrief(articles);
+    if (state.view === "brief") return window.NewsBrief(articles, {state, dayOf, trendScore, sourceFor});
     if (state.view === "saved") return articles;
     if (window.NewsEditorial) {
       const groups = window.NewsEditorial.group(articles, (article) => {
@@ -836,8 +742,24 @@
       const saved = JSON.parse(localStorage.getItem(pinsKey));
       if (Array.isArray(saved)) pins = [...new Set(saved)].filter(k=>tabs.some(t=>t.dataset.filter===k)).slice(0,3);
     } catch {}
+    // Keep tabs stable during reading. Reorder only on the next visit or pin change.
+    const visitsKey = "news-recent-categories-v1";
+    let visits = [];
+    try {
+      const saved = JSON.parse(localStorage.getItem(visitsKey));
+      if (Array.isArray(saved)) visits = saved.slice(-30).filter(k => tabs.some(t => t.dataset.filter === k));
+    } catch {}
+    group.addEventListener("click", event => {
+      const key = event.target.closest("[data-filter]")?.dataset.filter;
+      if (!key) return;
+      visits = visits.concat(key).slice(-30);
+      try { localStorage.setItem(visitsKey, JSON.stringify(visits)); } catch {}
+    });
     function draw() {
-      const rank = tab => pins.includes(tab.dataset.filter) ? pins.indexOf(tab.dataset.filter) : 3;
+      const rank = tab => {
+        const key = tab.dataset.filter, count = visits.filter(k => k === key).length;
+        return pins.includes(key) ? pins.indexOf(key) : count >= 2 ? 34 - count : 34;
+      };
       group.append(...[...tabs].sort((a,b)=>rank(a)-rank(b)));
       $("#category-options").innerHTML = tabs.map(tab => {
         const key = tab.dataset.filter, active = pins.includes(key), name = escape(tab.textContent.trim());
@@ -986,6 +908,8 @@
     $(".main-layout").classList.toggle("tool-view", toolView() || savedView);
     $(".main-layout").classList.toggle("outings-view", outings);
     $(".update-bar").hidden = outings || state.view === "housing";
+    const sourcesHost = state.view === "exchange" ? $(".update-bar") : $(".reading-controls");
+    if ($("#sources-trigger").parentNode !== sourcesHost) sourcesHost.append($("#sources-trigger"));
     $("#outing-news-panel").hidden = !outings;
     renderOutingLayout();
     $("#outing-toolbar").hidden = !outings;
@@ -1019,7 +943,10 @@
     $("#exchange-rates").hidden = view !== "exchange" || !data;
     $("#news-content").classList.toggle("housing-view", view === "housing");
     $("#news-content").classList.toggle("exchange-view", view === "exchange");
-    $("#articles").hidden = !!preparing;
+    // Optional topic lists enhance the current news. A slow or failed
+    // supplement must leave the local headlines, filters and search usable.
+    const topic = ["models", "gaming", "tech"].includes(view);
+    $("#articles").hidden = !!preparing && !topic;
     if (preparing) {
       progress.textContent = marketOpen && !housingAssets ? "正在读取成交与楼盘动态…" : "正在加载栏目…";
       $("#load-more").hidden = $("#list-end").hidden = true;
@@ -1034,12 +961,13 @@
           }
         }, () => {
           if (pendingView !== preparing || state.view !== view) return;
-          progress.innerHTML = '栏目暂未加载。<button class="text-button" data-retry-section>重试</button>';
+          pendingView = null;
+          progress.innerHTML = (topic ? "补充报道暂未加载，先显示已保存的资讯。" : "栏目暂未加载。") +
+            '<button class="text-button" data-retry-section>重试</button>';
         });
       }
-      return;
-    }
-    pendingView = null;
+      if (!topic) return;
+    } else pendingView = null;
     if (outings && !data) {
       progress.hidden = false;
       progress.textContent = state.outingMode === "tonight" ? "正在读取今晚安排…" : "正在读取本周推荐…";
@@ -1129,6 +1057,12 @@
     window.NewsEditorial?.renderRecords?.(state.data, state, formatTime);
     if (outings && (state.query || state.source !== "all" || state.date || state.outingType !== "all")) $("#outing-news-panel").open = true;
     const articles = outings && !showLibrary ? [] : matchingArticles();
+    let changes = "";
+    if (state.view === "brief" && state.date === dayOf(Date.now())) {
+      const follows = articles.filter(a => a.followUp).length;
+      const rising = articles.filter(a => trendSignals(a).some(s => freshTrend(s) && s.previousRank - s.rank >= 3)).length;
+      changes = [follows && `${follows} 条跟进`, rising && `${rising} 条升温`].filter(Boolean).join(" · ");
+    }
     $("#outing-news-count").textContent = `${articles.length} 条消息 · 按发布时间`;
     const partial =
       hasArchive() &&
@@ -1139,6 +1073,7 @@
       partial && state.view !== "brief"
         ? `已加载 ${articles.length} 条资讯`
         : `${articles.length} 条资讯`;
+    if (changes) $("#result-count").textContent = "今日变化 · " + changes;
     if (state.view === "housing")
       $("#result-count").textContent = $("#housing-listings").dataset.checkedLabel || "正在读取房源";
     if (state.view === "exchange")
@@ -1509,15 +1444,27 @@
     }
     return quality;
   }
+  function sourceStatus(source) {
+    if (source.deferred) return "○ 暂停 · 次日复查";
+    if (source.status !== "ok") {
+      const reason = {limited:"来源限流", restricted:"访问受限", http:"来源响应异常",
+        timeout:"连接超时", format:"内容无法识别", network:"未能连接"}[source.failureKind];
+      return "○ " + (reason || "暂不可用");
+    }
+    if (source.partial) return "◐ 部分更新 · 已取得 " + Number(source.fetchedCount || 0) + " 条";
+    if (source.fetchedCount === 0) return "● 已连接 · 暂无近期内容";
+    return source.newCount === 0 ? "● 已连接 · 本轮无新增" : "● 本轮已连接";
+  }
   function sourceFlags(source, quality) {
     const flags = [];
-    if (source.status !== "ok")
+    if (source.status !== "ok" && !source.deferred)
       flags.push(
         quality?.failureStreak > 1
           ? `连续失败 ${quality.failureStreak} 次`
           : "本轮暂不可用",
       );
-    if (source.deferred) flags.push("每天复查一次");
+    if (source.partial) flags.push(source.failedLookups ? source.failedLookups + " 次补充检索失败" : "部分结果未取得");
+    if (source.deferred) flags.push("上次尝试 " + formatTime(source.checkedAt));
     if (quality?.noNewDays >= 7) flags.push(`${quality.noNewDays} 天未新增`);
     if (quality?.newCount >= 20 && quality.duplicateRate >= 0.5)
       flags.push("同标题较多");
@@ -1578,7 +1525,7 @@
               : `${Math.round(quality.duplicateRate * 100)}%`;
           return (
             `<div class="source-row" data-source-id="${escape(source.id)}"><div class="source-name"><a href="${escape(safeUrl(source.home))}" target="_blank" rel="noopener noreferrer">${escape(source.name)} ${icon("arrow-up-right")}</a><small>${source.latestAt ? "最近发布：" + escape(formatTime(source.latestAt)) : source.status === "ok" ? "订阅中暂无可收录的近期资讯" : "本轮未取得有效资讯"}</small></div>` +
-            `<span class="source-status ${source.status === "ok" ? "" : "unavailable"}">${source.status === "ok" ? (source.fetchedCount === 0 ? "● 已连接 · 暂无近期内容" : "● 本轮已连接") : "○ 暂不可用"}</span>` +
+            `<span class="source-status ${source.status === "ok" ? "" : "unavailable"}">${escape(sourceStatus(source))}</span>` +
             `<dl class="source-metrics"><div><dt>近7天新增</dt><dd>${quality ? quality.newCount + " 条" : "—"}</dd></div><div><dt>同标题重复率</dt><dd>${rate}</dd></div><div><dt>连续未新增</dt><dd>${quality?.noNewDays == null ? "—" : quality.noNewDays + " 天"}</dd></div></dl>` +
             (source.supplemental ? '<p class="source-flags">备用来源，仅补其他来源当天未收录的同题报道。</p>' : "") +
             (quality?.review ? `<p class="source-flags">近 14 天观察 · 已记录 ${quality.review.days} 天，新增 ${quality.review.newCount} 条，其中 ${quality.review.uniqueCount} 条未与其他来源同日同题。</p>` : "") +
@@ -1603,7 +1550,7 @@
       (sources.length
         ? ""
         : '<p class="source-empty">当前没有符合筛选条件的来源。</p>') +
-      '</div><details class="source-explanation"><summary>统计口径</summary><p>近7天包含今天和前6个自然日；不足7天时显示已有记录。新增为首次观察到的有效资讯，同一来源同日同标题的修订不再计数。重复率为新增条目中，与其他来源同日同标题的比例，Google 新闻末尾的发布方标签不参与比较；不同标题的同一事件不算入。</p><p>连续未新增按成功检查的连续观察时长计算，满24小时计1天；采集失败或错过计划检查时段超过1小时后重新计时，夜间暂停不算中断。重复率达到50%且至少新增20条、连续7天未新增或本轮采集失败时列入“需关注”。低频官方公告源可结合发布周期判断。</p><p>只展示标题、短摘要和原文链接。标注“聚合”的来源由 Google 新闻汇集报道。资讯归档保留最近30天、最多6000条；质量记录独立保存，不受资讯归档条数限制。</p></details>';
+      '</div><details class="source-explanation"><summary>统计口径</summary><p>近7天包含今天和前6个自然日；不足7天时显示已有记录。新增为首次观察到的有效资讯，同一来源同日同标题的修订不再计数。重复率为新增条目中，与其他来源同日同标题的比例，Google 新闻末尾的发布方标签不参与比较；不同标题的同一事件不算入。</p><p>连续未新增按成功检查的连续观察时长计算，满24小时计1天；采集失败或错过计划检查时段超过1小时后重新计时，夜间暂停不算中断。重复率达到50%且至少新增20条、连续7天未新增或本轮部分更新或采集失败时列入“需关注”。低频官方公告源可结合发布周期判断。</p><p>只展示标题、短摘要和原文链接。标注“聚合”的来源由 Google 新闻汇集报道。资讯归档保留最近30天、最多6000条；质量记录独立保存，不受资讯归档条数限制。</p></details>';
   }
   async function loadSourceQuality(token) {
     const data = state.data,
@@ -2062,6 +2009,10 @@
       throw Object.assign(new Error("Invalid archive index"), {
         name: "DataError",
       });
+    for (const source of data.sources) {
+      if (source.id === "hot-discovery" && source.status !== "ok" && source.fetchedCount > 0)
+        Object.assign(source, {status:"ok", partial:true});
+    }
     data.articles = data.articles.filter(validArticle);
     if (Array.isArray(data.techAlternates))
       data.techAlternates = data.techAlternates.filter(a => validArticle(a) && a.category === "tech");
@@ -2190,6 +2141,7 @@
     if (
       loading ||
       searchTimer ||
+      (pendingView && ["models","tech","gaming"].includes(state.view)) ||
       hasBriefSnapshot() ||
       ["saved", "housing", "exchange"].includes(state.view) ||
       state.view === "local" && state.data?.sections?.local ||
@@ -2432,10 +2384,8 @@
         showData(cached, false);
       } catch {}
     }
-    if (state.data) {
-      $("#load-notice").textContent = navigator.onLine
-        ? "正在显示上次成功获取的资讯，后台检查更新中…"
-        : "当前离线，正在显示上次成功获取的资讯。";
+    if (state.data && !navigator.onLine) {
+      $("#load-notice").textContent = "当前离线，正在显示上次成功获取的资讯。";
       $("#load-notice").hidden = false;
     }
     $("#articles").setAttribute("aria-busy", String(!state.data));

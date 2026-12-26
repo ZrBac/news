@@ -389,6 +389,10 @@ def build_news_pages(data, output):
     sections['library']['outingSources'] = [s for s in reader.get('sources', [])
                                           if s.get('category') == 'local' or s.get('id') in local_ids]
     reader['editorial'] = editorial
+    # Keep a small subset for older readers. Fetch full topic lists on demand.
+    supplements = {'models': 'modelReleases', 'gaming': 'gamingArticles', 'tech': 'techAlternates'}
+    for name, key in supplements.items():
+        sections[name] = {key: reader[key]}
     reader['sections'] = {}
     for name, section in sections.items():
         body = json.dumps(section, ensure_ascii=False, separators=(',', ':')).encode()
@@ -400,7 +404,10 @@ def build_news_pages(data, output):
     for key in ('briefArticles', 'gamingArticles', 'modelReleases', 'techAlternates'):
         rows = reader.pop(key)
         lists[key] = [a['id'] for a in rows]
-        extras.update({a['id']:a for a in rows if a['id'] not in known})
+        if key == 'briefArticles':
+            extras.update({a['id']:a for a in rows if a['id'] not in known})
+        else:
+            lists[key] = [item for item in lists[key] if item in known or item in extras]
     reader.update(readingLists=lists, extraArticles=list(extras.values()))
     (output / 'data/reader.json').write_text(json.dumps(reader, ensure_ascii=False, separators=(',', ':')) + '\n')
     return reader['sections']
@@ -447,7 +454,9 @@ def main():
     app = output / 'assets/news/app.js'
     profile = output / 'assets/news/outings-profile.js'
     markets = output / 'assets/news/market-views.js'
-    app.write_bytes(b'\n'.join(file.read_bytes() for file in (profile, markets, app)))
+    brief = output / 'assets/news/brief.js'
+    app.write_bytes(b'\n'.join(file.read_bytes() for file in (profile, markets, brief, app)))
+    brief.unlink()
     markets.unlink()
     profile.unlink()
     homepage = homepage.replace('    <script src="/assets/news/outings-profile.js" defer></script>\n', '')

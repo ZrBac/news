@@ -52,6 +52,66 @@ def clean_address(value):
     return '' if value.lower() in ('undefined', 'null', 'nan') else value
 
 
+def observation_day(value):
+    try:
+        timestamp = dt.datetime.fromisoformat(value.replace('Z', '+00:00'))
+        if timestamp.tzinfo:
+            return timestamp.astimezone(BEIJING).date().isoformat()
+    except (AttributeError, TypeError, ValueError):
+        pass
+    return ''
+
+
+def listing_trends(previous, snapshot, checked):
+    """One sample per successful community check day. Never extend a stale sample."""
+    today = checked.astimezone(BEIJING).date()
+    start = (today - dt.timedelta(days=29)).isoformat()
+    watch = json.loads((ROOT / 'news/home-watchlist.json').read_text())
+    groups = {g['id']: {} for g in watch['communities']}
+    # Keep only bounded numeric observations. No per-user data or arbitrary fields.
+    for key, days in (previous.items() if isinstance(previous, dict) else []):
+        if key not in groups or not isinstance(days, list):
+            continue
+        for row in days[-30:]:
+            if not isinstance(row, list) or len(row) != 4:
+                continue
+            day, prices, added, drops = row
+            if (not isinstance(day, str) or not re.fullmatch(r'\d{4}-\d\d-\d\d', day)
+                    or not start <= day <= today.isoformat() or not isinstance(prices, list)
+                    or not 0 < len(prices) <= 30
+                    or not all(type(x) in (int, float) and 0 < x < 100000 for x in prices)
+                    or not all(type(x) is int and 0 <= x <= len(prices) for x in (added, drops))):
+                continue
+            groups[key][day] = row
+
+    sources = {s['id']: s for s in snapshot['sources'] if s.get('ok') and not s.get('partial')}
+    for key, days in groups.items():
+        source = sources.get('resale-watch-' + key)
+        if not source:
+            continue
+        day = observation_day(source.get('checkedAt'))
+        if not start <= day <= today.isoformat():
+            continue
+        rows = [r for r in snapshot['items'] if r.get('source') == source['id']
+                and r.get('checkedAt') == source.get('checkedAt') and not r.get('missing') and not r.get('stale')
+                and r.get('priceBasis') == 'listing' and type(r.get('total')) in (int, float)
+                and 0 < r['total'] < 100000]
+        if not 0 < len(rows) <= 30:
+            continue
+        def dropped(row):
+            for event in row['history']:
+                price = event['changes'].get('total', {})
+                if (observation_day(event['at']) == day and
+                        all(type(price.get(k)) in (int, float) for k in ('from', 'to'))
+                        and 0 < price['to'] < price['from']):
+                    return True
+            return False
+        days[day] = [day, sorted(r['total'] for r in rows),
+                     sum(observation_day(r.get('firstSeen')) == day for r in rows),
+                     sum(dropped(r) for r in rows)]
+    return {key: sorted(days.values()) for key, days in groups.items() if days}
+
+
 def public_snapshot(value):
     """Allow only public listing fields; never carry notebook data into Pages."""
     if (not isinstance(value, dict) or value.get('schema') != 1
@@ -89,6 +149,9 @@ def public_snapshot(value):
         row['pages'] = [{k: page[k] for k in ('url', 'ok', 'count', 'errorType', 'checkedAt', 'project', 'region') if k in page}
                         for page in source.get('pages', [])[:3]]
         result['sources'].append(row)
+    trends = listing_trends(value.get('watchTrends'), result, checked)
+    if trends:
+        result['watchTrends'] = trends
     return result
 
 
@@ -784,6 +847,7 @@ def collect(previous=None, loader=fetch, failed_only=False):
     if not failed_only:
         enrich(items, loader)
     return {'schema': 1, 'updatedAt': checked, 'sources': checks, 'items': items,
+            'watchTrends': previous.get('watchTrends', {}),
             'coverage': '主选和补充小区按目标面积每天各查住宅列表前 30 条，采集时不限总价。另查西湖、余杭、上城新房各最多 3 页，我爱我家每区另核对最多 2 个在售普通住宅楼盘的公开户型。另查部分板块 300–350 万住宅及西溪悦城。按平台编号去重，最多 1000 条。未再出现的旧记录最多保留 7 天、共 120 条。不代表完整在售清单。',
             'notice': '每天北京时间 09:12 开始检查。页面报价不等于成交价或可售承诺，税费、车位和装修另核实。'}
 

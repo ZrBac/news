@@ -200,15 +200,17 @@ test("An open older tab keeps its exact assets until it closes; unrelated caches
   assert(buckets.has("unrelated-cache"));
   assert(buckets.has("news-shell-next-install"), "an older worker cannot delete a concurrently installing edition");
 });
-test("An automatic update keeps a previously prepared guide complete before activation", async () => {
+test("A guide failure keeps its last offline version while news and games upgrade", async () => {
   const first = "/guide/chapters/1.aaaaaaaaaaaa.json", second = "/guide/chapters/2.aaaaaaaaaaaa.json";
   const buckets = new Map([["news-shell-old", new Map([
     ["/guide/", new Response("saved guide")],
+    ["/games/", new Response("old games")],
+    ["/__news_shell_version__", Response.json({})],
     [first, new Response("unchanged chapter")],
   ])]]);
   let blocked = true, activated = 0;
   const fetched = [];
-  const w = worker({buckets, skipWaiting: async () => activated++, fetch: async request => {
+  const w = worker({buckets, online:false, skipWaiting: async () => activated++, fetch: async request => {
     const path = new URL(request.url).pathname;
     fetched.push(path);
     if (path === second) {
@@ -217,13 +219,15 @@ test("An automatic update keeps a previously prepared guide complete before acti
     }
     return new Response("page or asset");
   }});
-  await assert.rejects(w.lifecycle("install"));
-  assert.equal(activated, 0, "an incomplete new guide cannot replace the saved edition");
-  blocked = false;
-  fetched.length = 0;
   await w.lifecycle("install");
   assert.equal(activated, 1);
-  assert.deepEqual(fetched, [second], "unchanged and completed downloads are reused");
+  await w.lifecycle("activate");
+  assert.equal(await (await w.request("/guide/")).text(), "saved guide");
+  assert.equal(await (await w.request("/games/")).text(), "page or asset");
+  blocked = false;
+  fetched.length = 0;
+  assert.equal((await w.message("PREPARE_OFFLINE", ["/guide/"], "guide")).ready, true);
+  assert.deepEqual(fetched.sort(), ["/guide/", second], "only the entry and missing chapter need repair");
   assert.equal((await w.message("CHECK_OFFLINE", ["/guide/"], "guide")).ready, true);
 });
 test("Offline navigation never falls back to an unfinished installation", async () => {

@@ -29,6 +29,16 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     assert.equal(await page.locator("#articles").isVisible(), false);
     assert.equal(await page.locator("#housing-prices").isVisible(), false);
     assert.match(await page.locator(".fx-notes").innerText(), /30个自然日/);
+    const target = page.locator("#fx-target");
+    await target.fill("-1");
+    assert.equal(await target.getAttribute("aria-invalid"), "true");
+    await target.fill("9.123456");
+    await page.locator('[data-fx-currency="JPY"]').click();
+    assert.equal(await target.inputValue(), "");
+    await page.locator('[data-fx-currency="USD"]').click();
+    assert.equal(await target.inputValue(), "9.123456");
+    await page.locator("#fx-clear-target").click();
+    assert.equal(await target.inputValue(), "");
     const amount = page.locator("#fx-amount"),
       converted = page.locator("#fx-converted");
     const checkConversion = async () => {
@@ -198,6 +208,9 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
         ["low", "tie"].includes(scenario) ? 1 : 0,
         scenario,
       );
+      await tab.locator("#fx-target").fill("6");
+      assert.equal(await tab.locator("#fx-target-result.target-met").count(),
+        ["low", "tie", "short"].includes(scenario) ? 1 : 0, scenario);
       if (scenario === "tie")
         assert.match(await tab.locator(".fx-alert").innerText(), /并列/);
       if (scenario === "low")

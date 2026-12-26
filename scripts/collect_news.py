@@ -790,7 +790,17 @@ def collect(source, now):
         return articles, status
     except Exception as exc:
         print(f"Source {source['id']} unavailable: {exc}", file=sys.stderr)
-        status.update(status='unavailable', fetchedCount=0, durationMs=round((time.monotonic() - started) * 1000))
+        # Publish only bounded error classes, never response bodies or exception strings.
+        if isinstance(exc, urllib.error.HTTPError):
+            reason = 'limited' if exc.code == 429 else 'restricted' if exc.code in (401, 403) else 'http'
+        elif isinstance(getattr(exc, 'reason', exc), TimeoutError):
+            reason = 'timeout'
+        elif isinstance(exc, (ValueError, ET.ParseError, gzip.BadGzipFile)):
+            reason = 'format'
+        else:
+            reason = 'network'
+        status.update(status='unavailable', failureKind=reason, fetchedCount=0,
+                      durationMs=round((time.monotonic() - started) * 1000))
         return [], status
 
 

@@ -64,7 +64,20 @@ async function pruneShells() {
   // CacheStorage lists editions in creation order. An older worker finishing a
   // message must never delete a newer edition that just started installing.
   const editions = await caches.keys();
-  for (const name of editions.slice(0, Math.max(0, editions.indexOf(CACHE))))
+  // If an optional update failed, retain only its newest complete fallback.
+  const older = editions.slice(0, Math.max(0, editions.indexOf(CACHE))).filter(shellName);
+  const current = await caches.open(CACHE);
+  for (const path of ["/games/", "/guide/", "/homes/"]) {
+    if (await current.match(path)) continue;
+    for (const name of [...older].reverse()) {
+      const previous = await caches.open(name);
+      if (await previous.match(path) && await previous.match("/__news_shell_version__")) {
+        keep.add(name);
+        break;
+      }
+    }
+  }
+  for (const name of older)
     if (name.startsWith("news-shell-") && !keep.has(name))
       await caches.delete(name);
   for (const request of await state.keys())
@@ -203,59 +216,40 @@ self.addEventListener("install", (event) => {
   event.waitUntil(
     (async () => {
       const cache = await caches.open(CACHE);
-      // Keep previously prepared entrances usable across an update. First-time
-      // news readers download only the news shell.
-      const assets = new Set(NEWS_SHELL),
-        pages = new Set(["/"]);
-      const usedSections = new Set();
-      for (const name of (await caches.keys()).filter(
-        (name) => name.startsWith("news-shell-") && name !== CACHE,
-      )) {
-        const previous = await caches.open(name);
-        for (const [section, files] of Object.entries(SECTION_ASSETS)) {
-          if (await previous.match("/__section__/" + section)) {
-            usedSections.add(section);
-            files.forEach(path => assets.add(path));
-          }
-        }
-        for (const [page, group] of [
-          ["/games/", GAMES_SHELL],
-          ["/guide/", GUIDE_SHELL],
-          ["/homes/", HOMES_SHELL],
-        ])
-          if (await previous.match(page)) {
-            pages.add(page);
-            group.forEach((path) => assets.add(path));
-          }
-      }
-      const result = await stageMissing(cache, [...assets], null, true);
-      if (result.failed) throw new Error("Incomplete offline download");
+      const result = await stageMissing(cache, NEWS_SHELL, null, true);
+      if (result.failed) throw new Error("Incomplete news shell");
       try {
-        await validateShell(
-          (path) => cache.match(path),
-          [...pages],
-          [...assets],
-        );
+        await validateShell(path => cache.match(path), ["/"], NEWS_SHELL);
       } catch (error) {
         await caches.delete(CACHE);
         throw error;
       }
-      for (const section of usedSections)
-        await cache.put("/__section__/" + section, new Response("1"));
-      // Reuse immutable chapters when only the page layout has changed.
-      for (const name of (await caches.keys()).filter(
-        (name) => name.startsWith("news-shell-") && name !== CACHE,
-      )) {
+
+      // Only previously used modules are upgraded. An unavailable optional
+      // file must not invalidate the news shell or the other offline pages.
+      const usedSections = new Set(), pages = new Set();
+      for (const name of (await caches.keys()).filter(name => shellName(name) && name !== CACHE)) {
         const previous = await caches.open(name);
-        for (const path of GUIDE_FILES) {
-          if (await cache.match(path)) continue;
-          const saved = await previous.match(path);
-          if (saved) await cache.put(path, saved);
-        }
+        for (const section of Object.keys(SECTION_ASSETS))
+          if (await previous.match("/__section__/" + section)) usedSections.add(section);
+        for (const page of ["games", "homes", "guide"])
+          if (await previous.match(`/${page}/`)) pages.add(page);
       }
-      if (pages.has("/guide/")) {
-        const chapters = await stageMissing(cache, GUIDE_FILES);
-        if (chapters.failed) throw new Error("Incomplete offline guide");
+      for (const section of usedSections) {
+        try {
+          const files = await stageMissing(cache, SECTION_ASSETS[section], null, true);
+          if (!files.failed) await cache.put("/__section__/" + section, new Response("1"));
+        } catch { /* Recheck on next section visit. */ }
+      }
+      for (const page of pages) {
+        try {
+          if (page === "guide") for (const path of GUIDE_FILES) {
+            if (await cache.match(path)) continue;
+            const saved = await savedResource(path);
+            if (saved) await cache.put(path, saved);
+          }
+          await repairShell(page);
+        } catch { /* Retain the previous complete page until repaired. */ }
       }
       await cache.put(
         "/__news_shell_version__",
@@ -268,7 +262,7 @@ self.addEventListener("install", (event) => {
           { headers: { "Content-Type": "application/json" } },
         ),
       );
-      // The complete offline edition is ready; no update banner or click needed.
+      // Navigation can now use the new shell and any saved fallback pages.
       await self.skipWaiting();
     })(),
   );
@@ -296,8 +290,12 @@ async function repairShell(page = "games", report) {
       ["/", `/${page}/`],
       assets,
     );
-    for (const [path, response] of staged) await cache.put(path, response);
+    // Expose HTML last. A missing chapter or cache quota error must leave
+    // navigation pointing at the last complete offline edition.
+    const entry = `/${page}/`;
+    for (const [path, response] of staged) if (path !== entry) await cache.put(path, response);
     if (failed) throw new Error("Incomplete offline download");
+    if (staged.has(entry)) await cache.put(entry, staged.get(entry));
   })().finally(() => {
     repairing = null;
   });

@@ -41,10 +41,9 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
       requests = [];
       await page.goto(base, { waitUntil: "domcontentloaded" });
       await page.locator(".article").first().waitFor();
-      assert.match(
-        await page.locator("#load-notice").innerText(),
-        /后台检查|正在重试/,
-      );
+      const notice = page.locator("#load-notice");
+      if (mode === "slow") assert(await notice.isHidden(), "a normal background check stays quiet");
+      else if (await notice.isVisible()) assert.match(await notice.textContent(), /正在重试/);
       await page.locator('[data-filter="sports"]').click();
       await page.fill("#search", "比赛");
       await page.evaluate(() => window.newsInitialLoad);

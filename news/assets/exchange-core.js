@@ -81,6 +81,10 @@
       samples: window.length,
       max: max / 1e6,
       mean: window.reduce((sum,p) => sum+p.rate,0) / window.length,
+      // Empirical percentile, ties share the same rank. Compare six-decimal quotes.
+      percentile: complete && verified && !stale && max > min
+        ? Math.round(window.filter(p => Math.round(p.rate*1e6) < Math.round(latest.rate*1e6)).length * 100 / (window.length-1))
+        : null,
       position: max === min ? null : Math.round((Math.round(latest.rate*1e6)-min)*100/(max-min)),
     };
   }

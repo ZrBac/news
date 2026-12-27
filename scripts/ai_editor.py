@@ -37,8 +37,8 @@ MAX_ALTERNATIVES = 12
 RESEARCH_TOPICS = (
     '下班后的晚间活动：优先杭州西湖区、余杭区、五常与未来科技城，找今天及未来三天20点后开始、22点前结束的成人工作坊、放映、小剧场、夜间体验。facts.date逐字摘录同一天的年月日和开始/结束时刻，不把日间活动当晚场；无明确时段则不收录为晚间安排。',
     '雨天室内体验：分别找成人手作课程、工作坊、互动喜剧/话剧、独立放映、具体新展。优先本周末可参与的体验，避免全部都是展会或阅读。',
-    '市集与季节体验：分别找生活方式市集、咖啡美食节、{season}限定体验、成人可参与的活动；核对具体地点和活动日期。',
-    '户外新安排：分别找杭州及周边轻松爬山、休闲骑行、营地近期活动、临时管制；露营优先找带适用日期的营地公告，逐字摘录停车到营位距离和指定区域允许卡式炉做饭的原文，保留场地名称。',
+    '市集与季节体验：优先查农场采摘、茶园体验、咖啡烘焙或料理课，再找生活方式市集、{season}限定活动；核对具体地点和活动日期。',
+    '户外新安排：分别查杭州及周边古道徒步、双人休闲骑行、湿地观鸟和营地近期活动，核对临时管制；露营优先找带适用日期的营地公告，逐字摘录停车到营位距离和指定区域允许卡式炉做饭的原文，保留场地名称。',
     '场馆排期：逐一查主办方与剧场官网，找本周末仍可参与的话剧、喜剧、独立放映、手作工作坊；允许最近120天发布的有效排期，别只看最近新闻。',
 )
 RATES = {'gpt-6-luna': (0.10, 0.50), 'gpt-6.1-sol': (2.00, 10.00)}
@@ -267,12 +267,36 @@ def edit_news(client, data, state, now):
     attempts = state.get('newsAttempts', {})
     attempts = state['newsAttempts'] = {a['id']: attempts[a['id']] for a in pool
         if a['id'] in attempts and a['id'] not in records and attempts[a['id']].get('hash') == article_hash(a)}
+    # The exact editorial input can arrive through multiple feeds, sometimes
+    # under a new id. Preserve per-id links, but group identical inputs once.
+    by_input = {}
+    for article in pool:
+        key = (article['category'], article_hash(article))
+        by_input.setdefault(key, []).append(article['id'])
+
+    def share_results():
+        for ids in by_input.values():
+            if len(ids) < 2:
+                continue
+            record = next((records[i] for i in ids if i in records), None)
+            attempt = max((attempts[i] for i in ids if i in attempts),
+                          key=lambda a: (a.get('count', 0), a.get('attemptedAt', '')), default=None)
+            for identifier in ids:
+                if record:
+                    records[identifier] = dict(record)
+                    attempts.pop(identifier, None)
+                elif attempt:
+                    attempts[identifier] = dict(attempt)
+
+    share_results()
+    representatives = {ids[0] for ids in by_input.values()}
+
     def retry_allowed(article):
         attempt = attempts.get(article['id'], {})
         checked = news.parse_date(attempt.get('attemptedAt'))
         return attempt.get('count', 0) < 2 and (not checked or now - checked >= timedelta(hours=6))
     state['newsDeferred'] = sum(a['id'] not in records and not retry_allowed(a) for a in pool)
-    new = sorted((a for a in pool if a['id'] not in records and retry_allowed(a)),
+    new = sorted((a for a in pool if a['id'] in representatives and a['id'] not in records and retry_allowed(a)),
                  key=lambda a: (news.brief_rank(a, records), news_trends.score(a)), reverse=True)
     # Round-robin categories so busy feeds cannot monopolise the API budget.
     selected, queues = [], {}
@@ -298,7 +322,7 @@ def edit_news(client, data, state, now):
             words = tokens[article['id']]
             return max((len(words & tokens[a['id']]) / max(1, len(words | tokens[a['id']]))
                         for a in batch), default=0)
-        context = sorted((a for a in pool if a['id'] in records), key=similarity, reverse=True)
+        context = sorted((a for a in pool if a['id'] in representatives and a['id'] in records), key=similarity, reverse=True)
         context = [a for a in context[:6] if similarity(a) >= 0.12]
         candidates = batch + context
         material = {'newIds': [a['id'] for a in batch], 'articles': [
@@ -351,6 +375,7 @@ def edit_news(client, data, state, now):
                 elif attempted:
                     attempts[identifier] = {'hash': article_hash(article), 'attemptedAt': news.iso(now),
                                             'count': attempts.get(identifier, {}).get('count', 0) + 1}
+            share_results()
             state['newsBatchIssues'] = list(dict.fromkeys(issues))
             save(client.path, state)
     if selected and not processed:
@@ -672,7 +697,7 @@ def discover(client, places, previous, now, get=get_source, lead_articles=(), su
                 '集中完成本批focus中的不同玩法检索，尽量覆盖多种体验；knownUrls已有报道不再重复，只为其补证据时例外。'
                 'preferences.settings.weekendNote是用户本轮出游建议，优先按其中的玩法和距离偏好寻找；仅用于出游筛选，不得改变日期、来源及事实核验规则。'
                 '建议中的今天、明天、后天按suggestionContext.relativeDates解释，不能每次运行重新顺延；已过期的单次计划只参考一般玩法偏好。'
-                '排除攀岩、抱石、滑冰、溜冰、演唱会、博物馆、亲子、观赛、招商、回顾和泛泛攻略。优先文旅部门、场地公告和本地媒体。'
+                '同一种玩法优先给两条不同地点的安排，再找其他方向。排除攀岩、抱石、滑冰、滑板、溜冰、演唱会、协奏曲欣赏、博物馆、亲子、观赛、招商、回顾和泛泛攻略。优先文旅部门、场地公告和本地媒体。'
                 '最多8条，宁少勿编。必须有原文URL；媒体报道须明确发布日期，publishedEvidence摘录含完整年月日的逐字证据。经营者官方排期无发布日期时两字段留空，仍必须逐字证明活动起止日期，'
                 'quote为原文中含地点与实用安排的一小段逐字原文。不得将抓取日期或活动日当成报道发布日期。'
                 'facts只摘录原文明确的活动日期/费用/停车/用炉/预约/关闭条件；晚间活动的date须逐字摘录日期和开始、结束时刻在一起的证据，不存在就给空数组。'
@@ -828,7 +853,8 @@ def show_time(candidate, day, earliest=''):
 
 def outing_kind(candidate):
     name = candidate['name']
-    for kind, pattern in [('戏剧', PERFORMANCE), ('手作', r'手作|手工|陶艺|工作坊|缝纫|拼豆'),
+    for kind, pattern in [('采摘', r'采摘|采茶'), ('自然观察', r'观鸟|自然观察'), ('料理', r'咖啡烘焙|料理课|烘焙课'),
+            ('戏剧', PERFORMANCE), ('手作', r'手作|手工|陶艺|工作坊|缝纫|拼豆'),
             ('音乐欣赏', r'黑胶|唱片|古琴|音乐欣赏|音乐疗愈'), ('讲座沙龙', r'讲座|沙龙|讲堂|职场|公开课'),
             ('展览', r'展览|摄影展|艺术展'), ('放映', r'放映|观影|影展'), ('阅读', r'图书馆|书店')]:
         if re.search(pattern, name):
@@ -925,6 +951,8 @@ def trip_options(data, places, research, weather, now, profile=None):
     candidates = trip_candidates(data, places, research.get('items', []) + research.get('calendarItems', []), now, profile)
     eligible = {}
     for c in candidates:
+        if re.search(r'演唱会|音乐会|协奏曲欣赏|滑板', c['name']):
+            continue
         if not c['discovery'] and re.search(r'剧院|剧场|话剧|音乐剧', c['name']):
             continue
         show = c['discovery'] and (PERFORMANCE.search(c['name']) or
@@ -994,7 +1022,15 @@ def complete_trip(data, places, research, trip, now, profile=None):
             picks.append({k: v for k, v in {**candidate, 'day': day, 'reason': reason, 'selection': selection,
                           'summary': summary or clean(candidate.get('details'), 100), 'novelty': activity_text_for_day(candidate, day)}.items()
                           if k not in ('availableDays', 'closed')})
-        for pick in trip.get('picks', []) + trip.get('alternatives', []):
+        # Interleave directions before applying the cap so a full list of
+        # exhibitions cannot push a verified workshop out of the published set.
+        ordered = trip.get('picks', []) + trip.get('alternatives', [])
+        groups = {}
+        for pick in ordered:
+            candidate = pool.get(pick.get('id'))
+            if candidate:
+                groups.setdefault(candidate['kind'], []).append(pick)
+        for pick in (group[i] for i in range(len(ordered)) for group in groups.values() if i < len(group)):
             candidate = pool.get(pick.get('id'))
             reason = clean(pick.get('reason'), 100)
             if not candidate or candidate['id'] in seen or event_identity(candidate) in events or pick.get('day') not in candidate['availableDays'] or len(reason) < 8:
@@ -1002,7 +1038,8 @@ def complete_trip(data, places, research, trip, now, profile=None):
             if re.search(r'允许.{0,8}(?:炉|明火)|可以.{0,8}(?:炉|明火)|免费|免票|正常开放|保证|余位充足', reason):
                 continue
             append(candidate, pick['day'], reason, pick.get('selection', 'ai'), clean(pick.get('summary'), 100))
-            if len(picks) == (limit if is_discovery else min(4, limit)):
+            missing = {c['kind'] for c in pool.values()} - {p['kind'] for p in picks}
+            if len(picks) >= (limit - len(missing) if is_discovery else min(4, limit)):
                 break
         while len(picks) < limit:
             remaining = [c for c in pool.values() if c['id'] not in seen and event_identity(c) not in events and c.get('sources')]

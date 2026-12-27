@@ -142,6 +142,29 @@
     showPosition();
     $("#guide-saved-count").textContent = saved.size;
   }
+  function chapterIntro() {
+    const id = Number($("#guide-chapter").value);
+    const chapter = book?.chapters.find(c => c.id === id);
+    const panel = $("#chapter-intro");
+    panel.hidden = !chapter;
+    if (!chapter || !panel.open) return;
+    const content = panel.querySelector("div");
+    if (typeof chapter.intro === "string") {
+      content.innerHTML = markdown(chapter.intro, chapter.url);
+      return;
+    }
+    content.textContent = "正在加载章节导读…";
+    const ready = book.partial ? loadIndex().then(() => {
+      if (book.partial) throw new Error("missing_directory");
+      return loadChapter(id);
+    }) : loadChapter(id);
+    ready.catch(() => {
+      if (Number($("#guide-chapter").value) === id)
+        content.innerHTML = `暂未加载，<a href="/guide/read/${id}/">直接阅读本章</a>`;
+    });
+  }
+  $("#chapter-intro").addEventListener("toggle", chapterIntro);
+
   function render() {
     if (!book) return;
     const expanded = new Set(
@@ -171,12 +194,7 @@
           .join("")
       : `<p class="guide-muted">${empty}</p>`;
     $("#guide-more").hidden = limit >= results.length;
-    $("#chapter-intro").hidden = !chapter;
-    if (chapter)
-      $("#chapter-intro > div").innerHTML = markdown(
-        chapter.intro,
-        chapter.url,
-      );
+    chapterIntro();
     counts();
     expandVisible();
     if ($("#guide-query").value.trim() && !book.partial) loadingMessage();
@@ -260,7 +278,7 @@
     if (!book || book.partial) window.guideInitialLoad = loadIndex();
   });
   window.addEventListener("guide-offline-ready", () => {
-    if (book && !book.partial) loadAllChapters();
+    if (book && !book.partial && $("#guide-query").value.trim()) loadAllChapters();
   });
   function theme(value) {
     document.documentElement.dataset.theme = value;
@@ -299,7 +317,7 @@
   }
   function chapterLoaded(chapter) {
     return (
-      book.entries.filter(
+      typeof chapter.intro === "string" && book.entries.filter(
         (entry) =>
           entry.chapter === chapter.id && typeof entry.body === "string",
       ).length === chapter.count
@@ -349,6 +367,10 @@
         )
       )
         throw new Error("invalid_chapter");
+      const full = book.chapters.find(c => c.id === chapter.id);
+      if (typeof data.intro === "string") full.intro = data.intro;
+      if (typeof full.intro !== "string") throw new Error("invalid_intro");
+      if (Number($("#guide-chapter").value) === full.id) chapterIntro();
       for (const entry of expected)
         Object.assign(
           entry,
@@ -430,6 +452,9 @@
           )
         )
           throw new Error("invalid_book");
+        const urls = new Map(data.chapters.map(c => [c.id, c.url]));
+        for (const entry of data.entries)
+          if (!entry.url) entry.url = urls.get(entry.chapter);
         const existing = new Map(
           book?.revision === data.revision
             ? book.entries.map((entry) => [entry.id, entry.body])

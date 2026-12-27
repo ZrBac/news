@@ -17,11 +17,16 @@ const root = path.resolve(process.env.NEWS_TEST_SITE || "_site");
   let appRevision = 1;
   let dataTime;
   let blockInstall = false;
+  // Unchanged hashed files are intentionally reused across releases. Exercise
+  // the rollback path with a genuinely new dependency in the third edition.
+  const added = "/assets/news/test-update.333333333333.css";
   const server = http.createServer(async (request, response) => {
     if (networkOffline) return request.destroy();
     const pathname = new URL(request.url, "http://localhost").pathname;
-    if (blockInstall && /\/archive\.[a-f0-9]+\.js$/.test(pathname))
-      return response.writeHead(503).end("temporarily unavailable");
+    if (pathname === added) {
+      if (blockInstall) return response.writeHead(503).end("temporarily unavailable");
+      return response.writeHead(200, {"Content-Type":"text/css"}).end("/* revision 3 */");
+    }
     const target = path.resolve(
       root,
       "." + (pathname.endsWith("/") ? pathname + "index.html" : pathname),
@@ -32,12 +37,14 @@ const root = path.resolve(process.env.NEWS_TEST_SITE || "_site");
       let body = await fs.readFile(target);
       if (target.endsWith("index.html"))
         body = Buffer.from(body.toString()
+          .replace("</head>", revision >= 3 && pathname === "/" ? `<link rel="stylesheet" href="${added}"></head>` : "</head>")
           .replace(/news-shell-([a-f0-9]{16})/, "news-shell-$1-test" + revision)
           .replace("<body", '<body data-test-revision="' + revision + '"'));
       if (pathname === "/sw.js")
         body = Buffer.from(
           body
             .toString()
+            .replace(/const (?:NEWS_)?SHELL = \[/g, prefix=>revision >= 3 ? prefix+JSON.stringify(added)+"," : prefix)
             .replace(/news-shell-([a-f0-9]{16})/, "news-shell-$1-test" + revision)
             .replace(/news-app-([a-f0-9]+)/, "news-app-$1-test" + appRevision),
         );

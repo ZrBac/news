@@ -208,6 +208,27 @@ class CandidateTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             collector.parse_resale_list(html.replace('value="紫郡东苑"','value="紫郡西苑"'), config)
 
+    def test_resale_backup_requires_exact_community_and_does_not_mix_prices(self):
+        cfg = next(s for s in collector.sources() if s['id'] == 'resale-iw-zijundongyuan')
+        page = """<title>杭州紫郡东苑二手房 · 我爱我家</title>
+        <div class="listCon"><div class="listTit"><a href="/ershoufang/123456789.html">紫郡东苑四房</a></div>
+        <div class="listX"><p>4室2厅2卫 · 139.9㎡ · 南 · 中楼层/17层</p>
+        <a href="/xiaoqu/100000000002357.html">紫郡东苑</a></div><div class="redC">350万</div></div>"""
+        item, = collector.parse_iw_resale(page, cfg)
+        self.assertEqual((item['total'],item['buildingFloors'],item['source']), (350,17,cfg['id']))
+        for text in (page.replace('002357','002358'),page.replace('350万','350元/月'),'<title>登录</title>'):
+            with self.assertRaises(ValueError):
+                collector.parse_iw_resale(text,cfg)
+        now = dt.datetime.fromisoformat('2026-12-27T02:00:00+00:00')
+        row = collector.observe(item, {}, now.isoformat())
+        data = dict(sources=[dict(id=cfg['id'],ok=True,checkedAt=now.isoformat())],
+                    items=[row,dict(row,total=260,buildingFloors=30),dict(row,total=300,layout="3室2厅1卫")])
+        self.assertFalse(collector.listing_trends({},data,now,targeted=True))
+        trend = collector.listing_trends({},data,now,targeted=True,backup=True)
+        self.assertEqual(trend['zijundongyuan'][0][1], [350])
+        self.assertNotIn('reappearedAt',collector.observe(item,dict(row,stale=True),now.isoformat()))
+        self.assertIn('reappearedAt',collector.observe(item,dict(row,missing=True),now.isoformat()))
+
     def test_watch_sources_replace_old_broad_community_searches(self):
         sources = collector.sources()
         watches = {s['id']: s for s in sources if s.get('parser') == 'community'}
@@ -405,7 +426,7 @@ class CandidateTests(unittest.TestCase):
             return 'ok'
         load = collector.bounded_loader(loader)
         for i in range(7):
-            with self.assertRaises(OSError):
+            with self.assertRaises(collector.HostSkipped if i >= 3 else collector.urllib.error.URLError):
                 load('https://unreachable.example/' + str(i))
         self.assertEqual(len(calls), 3)
         self.assertEqual(load('https://working.example/'), 'ok')
@@ -413,6 +434,19 @@ class CandidateTests(unittest.TestCase):
         with self.assertRaises(collector.urllib.error.URLError):
             collector.bounded_loader(loader)('https://unreachable.example/')
         self.assertEqual(len(calls), 5)
+
+    def test_recovery_deadline_finishes_without_discarding_partial_results(self):
+        with patch.object(collector.time, 'monotonic', side_effect=[0,10,241]):
+            calls = []
+            load = collector.bounded_loader(lambda url: calls.append(url) or "read",recovery=True)
+            self.assertEqual(load('https://first.example/'), 'read')
+            with self.assertRaises(collector.RecoveryPaused):
+                load('https://later.example/')
+            self.assertEqual(calls,['https://first.example/'])
+        with patch.object(collector.urllib.request, 'urlopen', side_effect=TimeoutError) as request:
+            with self.assertRaises(TimeoutError):
+                collector.fetch('https://first.example/', recovery=True)
+            self.assertEqual(request.call_count, 1)
 
     def test_network_retry_is_bounded_and_does_not_retry_access_denials(self):
         with patch.object(collector.urllib.request, 'urlopen', side_effect=TimeoutError()) as request:

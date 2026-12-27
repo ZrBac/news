@@ -132,10 +132,10 @@
     "color": "#4b657c"
   },
   {
-    "id": "leiphone",
-    "name": "雷峰网",
-    "url": "https://www.leiphone.com/feed",
-    "home": "https://www.leiphone.com/",
+    "id": "oschina",
+    "name": "开源中国",
+    "url": "https://www.oschina.net/news/rss",
+    "home": "https://www.oschina.net/news/",
     "category": "tech",
     "color": "#4b657c"
   },

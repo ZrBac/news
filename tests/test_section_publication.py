@@ -24,10 +24,10 @@ class SectionPublicationTests(unittest.TestCase):
             result = {}
             publication.recover_listings(observe(4),result)
             self.assertFalse(result)
-            publication.recover_listings(observe(7),result)
+            publication.recover_listings(observe(10),result)
             self.assertEqual(result['homes'],packet)
             packet['updatedAt'] = observe(7).isoformat()
-            publication.recover_listings(observe(7),{})
+            publication.recover_listings(observe(13),{})
             run.assert_called_once_with('collect_home_candidates','--force','--failed-only')
 
     def setUp(self):

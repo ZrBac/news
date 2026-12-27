@@ -89,7 +89,7 @@ function worker(options = {}) {
       }),
   });
   vm.runInContext("Object.hasOwn = undefined;", scope);
-  vm.runInContext(source, scope);
+  vm.runInContext(options.source || source, scope);
   function request(path, mode = "navigate", method = "GET") {
     let response;
     handlers.fetch({
@@ -179,6 +179,24 @@ test("A complete offline install activates automatically; a failed install canno
   const mixed = worker({entries: new Map(), fetch: async () => new Response('<meta name="news-shell-cache" content="news-shell-another">'), skipWaiting: async () => activated++});
   await assert.rejects(mixed.lifecycle("install"));
   assert.equal(activated, 1, "a partial CDN publication cannot activate a mixed edition");
+});
+test("upgrades reuse matching immutable assets, but refresh entry pages and changed assets", async () => {
+  const script = "/assets/news/compat.111111111111.js";
+  const buckets = new Map([["news-shell-old", new Map([
+    ["/",new Response("old page")],[script,new Response("kept")],
+    ["/assets/news/style.222222222222.css",new Response("old CSS")],
+  ])]]);
+  const requested = [];
+  const changed = "/assets/news/style.333333333333.css";
+  const w = worker({buckets, source:source.replaceAll('"/assets/news/compat.test.js"', JSON.stringify(script)+','+JSON.stringify(changed)),
+    fetch:async req=>{
+      const path = new URL(req.url).pathname;
+      requested.push(path);
+      return new Response(path === "/" ? `${script} ${changed}` : "new");
+    }});
+  await w.lifecycle("install");
+  assert.deepEqual(requested.sort(), ["/", changed]);
+  assert.equal(await buckets.get("news-shell-"+"a".repeat(16)).get(script).text(), "kept");
 });
 test("An open older tab keeps its exact assets until it closes; unrelated caches survive", async () => {
   const current = "news-shell-" + "a".repeat(16), old = "news-shell-old";

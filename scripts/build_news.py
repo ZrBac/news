@@ -76,22 +76,29 @@ def build_places(template):
 def build_guide_reader(output):
     """Render a usable first page and split remaining bodies into small chapters."""
     book = json.loads((output / 'guide/book.json').read_text())
-    chapters = [{**chapter, 'file': f'/guide/chapters/{chapter["id"]}.{book["revision"][:12]}.json'}
-                for chapter in book['chapters']]
-    index = {**book, 'chapters': chapters,
-             'entries': [{key: value for key, value in entry.items() if key != 'body'}
+    # Keep long introductions with their chapters. The reader needs only
+    # titles and summaries to filter the full directory on first visit.
+    folder = output / 'guide/chapters'
+    folder.mkdir(parents=True, exist_ok=True)
+    chapters = []
+    for chapter in book['chapters']:
+        body = {'schema': 1, 'revision': book['revision'], 'intro': chapter['intro'],
+                'entries': [entry for entry in book['entries'] if entry['chapter'] == chapter['id']]}
+        raw = json.dumps(body, ensure_ascii=False, separators=(',', ':')) + '\n'
+        digest = hashlib.sha256(raw.encode()).hexdigest()[:12]
+        path = f'/guide/chapters/{chapter["id"]}.{digest}.json'
+        (output / path.lstrip('/')).write_text(raw)
+        chapters.append({**chapter, 'file': path})
+    urls = {chapter['id']: chapter['url'] for chapter in chapters}
+    index = {**book,
+             'chapters': [{k: v for k, v in chapter.items() if k != 'intro'} for chapter in chapters],
+             'entries': [{key: value for key, value in entry.items()
+                          if key != 'body' and not (key == 'url' and value == urls[entry['chapter']])}
                          for entry in book['entries']]}
     (output / 'assets/news/guide-index.json').write_text(
         json.dumps(index, ensure_ascii=False, separators=(',', ':')) + '\n')
-    folder = output / 'guide/chapters'
-    folder.mkdir(parents=True, exist_ok=True)
-    for chapter in chapters:
-        body = {'schema': 1, 'revision': book['revision'],
-                'entries': [entry for entry in book['entries'] if entry['chapter'] == chapter['id']]}
-        (output / chapter['file'].lstrip('/')).write_text(
-            json.dumps(body, ensure_ascii=False, separators=(',', ':')) + '\n')
     first = book['entries'][:12]
-    bootstrap = {**book, 'chapters': chapters, 'entries': [{k:v for k,v in e.items() if k != 'body'} for e in first], 'totalEntries': len(book['entries'])}
+    bootstrap = {**index, 'entries': [{k:v for k,v in e.items() if k != 'body'} for e in first], 'totalEntries': len(book['entries'])}
     template = (output / 'guide/index.html').read_text()
     directory = ''.join(f'<a href="/guide/read/{chapter["id"]}/" data-read-chapter="{chapter["id"]}">'
                         f'{chapter["id"]}. {html_escape(chapter["title"])}</a>' for chapter in chapters)
@@ -455,7 +462,9 @@ def main():
     profile = output / 'assets/news/outings-profile.js'
     markets = output / 'assets/news/market-views.js'
     brief = output / 'assets/news/brief.js'
-    app.write_bytes(b'\n'.join(file.read_bytes() for file in (profile, markets, brief, app)))
+    categories = output / 'assets/news/category-picker.js'
+    app.write_bytes(b'\n'.join(file.read_bytes() for file in (profile, markets, brief, categories, app)))
+    categories.unlink()
     brief.unlink()
     markets.unlink()
     profile.unlink()

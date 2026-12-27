@@ -761,14 +761,21 @@ def source_identity(source):
 
 
 def collect_if_due(source, now, previous):
-    # After repeated failures probe once per local day. Never penalize quiet feeds.
+    # Preserve official and specialist feeds. Review ordinary aggregators only.
     old = (previous or {}).get('sources', {}).get(source['id'], {})
     today = now.astimezone(BEIJING).date().isoformat()
-    if (old.get('failureStreak', 0) >= 5 and old.get('identity') == source_identity(source)
+    start = (now.astimezone(BEIJING).date() - timedelta(days=13)).isoformat()
+    recent = [day for day in old.get('daily', []) if start <= day['date'] <= today]
+    quiet = (source.get('category') not in ('models', 'local', 'housing') and
+             urllib.parse.urlsplit(source.get('url', '')).hostname == 'news.google.com' and
+             len({day['date'] for day in recent if day.get('successes')}) >= 14 and
+             not any(day['newCount'] for day in recent))
+    if ((quiet or old.get('failureStreak', 0) >= 5) and old.get('identity') == source_identity(source)
             and any(d['date'] == today and d['checks'] for d in old.get('daily', []))):
         status = {k: source[k] for k in ('id','name','home','category','color','supplemental') if k in source}
-        status.update(status='unavailable', deferred=True, checkedAt=old.get('lastAttemptAt') or iso(now),
-                      fetchedCount=0, durationMs=0)
+        idle = quiet and not old.get('failureStreak')
+        status.update(status='ok' if idle else 'unavailable', deferred=True, quiet=idle,
+                      checkedAt=old.get('lastAttemptAt') or iso(now), fetchedCount=0, durationMs=0)
         return [], status
     return collect(source, now)
 
@@ -1106,10 +1113,28 @@ def main():
     now = datetime.now(UTC)
     old_quality = max(quality_states, key=lambda state: state['updatedAt']) if quality_states else None
     incoming, statuses = [], []
-    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
-        for articles, status in pool.map(lambda source: collect_if_due(source, now, old_quality), sources):
-            incoming.extend(articles)
-            statuses.append(status)
+    # Serialize Google RSS requests, spreading the load and rotating which
+    # subjects go first. A slow host must not block unrelated publishers.
+    google = [s for s in sources if urllib.parse.urlsplit(s['url']).hostname == 'news.google.com']
+    direct = [s for s in sources if s not in google]
+    def aggregate():
+        offset = (now.toordinal() * 5 + now.hour // 3) * 7 % max(1, len(google))
+        rows = []
+        gap = 0.8
+        for source in google[offset:] + google[:offset]:
+            if rows and not rows[-1][1].get('deferred'):
+                time.sleep(gap)
+            rows.append(collect_if_due(source, now, old_quality))
+            gap = 2 if rows[-1][1].get('failureKind') == 'limited' else 0.8
+        return rows
+    with concurrent.futures.ThreadPoolExecutor(max_workers=5) as pool:
+        batch = pool.submit(aggregate)
+        results = list(pool.map(lambda s: collect_if_due(s, now, old_quality), direct)) + batch.result()
+    by_source = {status['id']: (articles, status) for articles, status in results}
+    for source in sources:
+        articles, status = by_source[source['id']]
+        incoming.extend(articles)
+        statuses.append(status)
     if not incoming:
         raise SystemExit('All feeds unavailable. Keep the last successful deployment; do not publish an empty site.')
     import news_trends

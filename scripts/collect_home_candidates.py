@@ -15,6 +15,7 @@ from pathlib import Path
 import re
 import tempfile
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -62,12 +63,33 @@ def observation_day(value):
     return ''
 
 
-def listing_trends(previous, snapshot, checked):
+def target_listing(row, group):
+    """Mirror HomeBook.watchTarget. Missing floors/baths remain unconfirmed."""
+    if not candidate_fits(row) or row.get('mixedUse') or re.search(r'(?:^|\D)[01一]卫', row['layout']):
+        return False
+    text = re.sub(r'[\s·（）()【】]', '', row.get('name', '') + row.get('title', ''))
+    if re.search('联排|别墅|叠墅|跃层|复式|排屋|商住两用', text):
+        return False
+    floors = row.get('buildingFloors')
+    if not isinstance(floors, int) or not 0 < floors < 100:
+        match = re.search(r'(?:总(?:楼高|高|层数|共)|共)\s*[:：]?\s*(\d{1,2})\s*层|(?:低|中|高|\d+)楼?层?\s*[／/]\s*(\d{1,2})\s*层', row.get('title', ''))
+        floors = int(match[1] or match[2]) if match else None
+    if floors and (floors > 19 or (group.get('floors') and floors not in group['floors'])):
+        return False
+    if group.get('garden') and ('高层' in text or (not floors and '洋房' not in text)):
+        return False
+    rooms = re.search(r'(\d+)\s*(?:室|居)', row['layout'])
+    return bool(rooms and any(t['areas'][0] <= row['areas'][0] <= row['areas'][1] <= t['areas'][1]
+                              and int(rooms[1]) in t['rooms'] for t in group['targets']))
+
+
+def listing_trends(previous, snapshot, checked, targeted=False, backup=False):
     """One sample per successful community check day. Never extend a stale sample."""
     today = checked.astimezone(BEIJING).date()
     start = (today - dt.timedelta(days=29)).isoformat()
     watch = json.loads((ROOT / 'news/home-watchlist.json').read_text())
-    groups = {g['id']: {} for g in watch['communities']}
+    rules = {g['id']: g for g in watch['communities']}
+    groups = {key: {} for key in rules}
     # Keep only bounded numeric observations. No per-user data or arbitrary fields.
     for key, days in (previous.items() if isinstance(previous, dict) else []):
         if key not in groups or not isinstance(days, list):
@@ -86,7 +108,7 @@ def listing_trends(previous, snapshot, checked):
 
     sources = {s['id']: s for s in snapshot['sources'] if s.get('ok') and not s.get('partial')}
     for key, days in groups.items():
-        source = sources.get('resale-watch-' + key)
+        source = sources.get(('resale-iw-' if backup else 'resale-watch-') + key)
         if not source:
             continue
         day = observation_day(source.get('checkedAt'))
@@ -96,7 +118,10 @@ def listing_trends(previous, snapshot, checked):
                 and r.get('checkedAt') == source.get('checkedAt') and not r.get('missing') and not r.get('stale')
                 and r.get('priceBasis') == 'listing' and type(r.get('total')) in (int, float)
                 and 0 < r['total'] < 100000]
+        if targeted:
+            rows = [r for r in rows if target_listing(r, rules[key])]
         if not 0 < len(rows) <= 30:
+            days.pop(day, None)
             continue
         def dropped(row):
             for event in row['history']:
@@ -124,14 +149,14 @@ def public_snapshot(value):
     result = {k: value[k] for k in ('schema', 'updatedAt', 'scheduleRevision', 'coverage', 'notice') if k in value}
     fields = ('id', 'kind', 'name', 'district', 'region', 'address', 'url', 'unitPrice', 'total',
               'priceBasis', 'firstTotal', 'areas', 'layout', 'status', 'source', 'sourcePage', 'mixedUse',
-              'title', 'orientation', 'buildingFloors', 'fitment', 'floorBand', 'detailAt', 'detailAttempt', 'opening', 'delivery', 'checkedAt', 'firstSeen', 'missing', 'stale')
+              'title', 'orientation', 'buildingFloors', 'fitment', 'floorBand', 'detailAt', 'detailAttempt', 'opening', 'delivery', 'checkedAt', 'firstSeen', 'reappearedAt', 'missing', 'stale')
     result['items'] = []
     for item in value['items']:
         if not candidate_fits(item):
             continue
         if (not isinstance(item.get('id'), str) or not isinstance(item.get('name'), str)
                 or not isinstance(item.get('source'), str) or item.get('kind') not in ('new', 'resale')
-                or not re.fullmatch(r'https://(?:hz\.newhouse\.fang\.com/loupan/\d+\.htm|m\.fang\.com/esf/hz/\d+_\d+\.html|wap\.5i5j\.com/hz/loupan/\d+\.html)', item.get('url', ''))):
+                or not re.fullmatch(r'https://(?:hz\.newhouse\.fang\.com/loupan/\d+\.htm|m\.fang\.com/esf/hz/\d+_\d+\.html|hz\.5i5j\.com/ershoufang/\d+\.html|wap\.5i5j\.com/hz/loupan/\d+\.html)', item.get('url', ''))):
             raise ValueError('Invalid public listing')
         row = {k: item[k] for k in fields if k in item}
         row['address'] = clean_address(row.get('address'))
@@ -152,6 +177,10 @@ def public_snapshot(value):
     trends = listing_trends(value.get('watchTrends'), result, checked)
     if trends:
         result['watchTrends'] = trends
+    for field, backup in [('targetTrends', False), ('iwTargetTrends', True)]:
+        samples = listing_trends(value.get(field), result, checked, targeted=True, backup=backup)
+        if samples:
+            result[field] = samples
     return result
 
 
@@ -421,12 +450,12 @@ def parse_detail(source, item):
     return item
 
 
-def fetch(url):
+def fetch(url, *, recovery=False):
     request = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0 (compatible; PersonalHomeWatch/1.0)', 'Accept': 'text/html'})
-    attempts = 1 if urllib.parse.urlsplit(url).hostname == 'wap.5i5j.com' else 2
+    attempts = 1 if recovery or urllib.parse.urlsplit(url).hostname.endswith('5i5j.com') else 2
     for attempt in range(attempts):
         try:
-            with urllib.request.urlopen(request, timeout=18) as response:
+            with urllib.request.urlopen(request, timeout=10 if recovery else 18) as response:
                 raw = response.read(MAX_PAGE + 1)
                 if len(raw) > MAX_PAGE:
                     raise ValueError('Source exceeds size limit')
@@ -441,6 +470,59 @@ def fetch(url):
         except (TimeoutError, urllib.error.URLError):
             if attempt + 1 == attempts:
                 raise
+
+
+# Independently verified public community pages. The platform calls 宝嘉誉府
+# “誉府”. Never use that short name alone to match a cross-platform result.
+IW_RESALE = {
+    'zijundongyuan': ('100000000002357', '紫郡东苑'),
+    'baojiayufu': ('100000000013625', '誉府'),
+    'luyingxuan': ('100000000042495', '金地自在城鹭影轩'),
+    'feicuicheng4': ('100000000032954', '翡翠城四期'),
+    'lanheyunfu': ('100000001700752', '岚荷芸府'),
+    'weilaihai': ('100000000021250', '融创金成未来海'),
+    'xixigongguan': ('100000000048275', '远洋西溪公馆'),
+}
+
+
+def parse_iw_resale(html, cfg):
+    root = Tree(html).root
+    code, label = IW_RESALE[cfg['community']]
+    title = root.first('title').text()
+    if label + '二手房' not in title or '杭州' not in title or '我爱我家' not in title:
+        raise ValueError('Unexpected community')
+    results = []
+    parsed = 0
+    for card in root.all(cls='listCon'):
+        link = card.first(cls='listTit').first('a')
+        unit = re.fullmatch(r'/ershoufang/(\d{6,14})\.html', link.attrs.get('href', ''))
+        place = card.first(cls='listX')
+        address = next((a for a in place.all('a') if a.attrs.get('href') == '/xiaoqu/' + code + '.html'), None)
+        if not unit or not address or address.text() != label:
+            continue
+        parts = [s.strip() for s in place.first('p').text().split('·')]
+        price = re.fullmatch(r'(\d+(?:\.\d+)?)\s*万', card.first(cls='redC').text())
+        if len(parts) < 4 or not re.fullmatch(r'\d室\d厅(?:\d卫)?', parts[0]) or not price:
+            continue
+        areas = area_range(parts[1])
+        if not areas or not positive(price[1]):
+            continue
+        parsed += 1
+        if cfg['scanAreas'][0] <= areas[0] <= areas[1] <= cfg['scanAreas'][1]:
+            row = dict(id='iw-resale-' + unit[1], kind='resale', name=cfg['display'], district=cfg['district'],
+                       region=cfg['region'], source=cfg['id'], title=link.text()[:120], areas=areas,
+                       orientation=parts[2], layout=parts[0], total=float(price[1]), priceBasis='listing',
+                       status='平台挂牌', url='https://hz.5i5j.com' + link.attrs['href'])
+            floor = re.search(r'(低|中|高)?楼?层?[/／](\d{1,2})层', parts[3])
+            if floor:
+                row.update(buildingFloors=int(floor[2]), floorBand=floor[1] or '')
+            if candidate_fits(row):
+                results.append(row)
+        if parsed >= 30:
+            break
+    if not parsed:
+        raise ValueError('No verified public resale cards')
+    return results
 
 
 def sources():
@@ -488,6 +570,13 @@ def sources():
                            excludeAliases=community.get('excludeAliases', []),
                            kind='resale', parser='community',
                            url=f'https://m.fang.com/esf/hz/a{area_filter}/?keyword=' + urllib.parse.quote(community['keyword'])))
+        if community['id'] in IW_RESALE:
+            code, _ = IW_RESALE[community['id']]
+            result.append(dict(id='resale-iw-' + community['id'], community=community['id'],
+                               name='我爱我家 · ' + community['name'], display=community['name'],
+                               kind='resale', parser='iw-resale', district=community['district'],
+                               region=community.get('region', ''), scanAreas=scan,
+                               url='https://hz.5i5j.com/ershoufang/' + code + '/'))
     return result
 
 
@@ -596,6 +685,8 @@ def read_source(config, loader):
         pages.append(dict(part, reused=True))
         url = config['url'] + f'b9{len(pages) + 1}/'
     parser = parse_new if config['kind'] == 'new' else (parse_resale_list if config.get('parser') in ('list', 'community') else parse_resale)
+    if config.get('parser') == 'iw-resale':
+        parser = parse_iw_resale
     for page in range(len(pages) + 1, config.get('maxPages', 1) + 1):
         try:
             source = loader(url)
@@ -622,6 +713,9 @@ def observe(item, old, checked):
     item = dict(item)
     item['checkedAt'] = checked
     item['firstSeen'] = old.get('firstSeen', checked)
+    # A source outage alone is never evidence that a home left the list.
+    if old.get('missing') or old.get('reappearedAt'):
+        item['reappearedAt'] = checked if old.get('missing') else old['reappearedAt']
     history = list(old.get('history', []))
     if item.get('priceBasis') == 'listing':
         initial = next((h['changes']['total']['from'] for h in history if h.get('changes', {}).get('total')), None)
@@ -691,18 +785,40 @@ def enrich(items, loader, limit=18):
             break
 
 
-def bounded_loader(loader):
+class HostSkipped(ConnectionError):
+    """Paused after connection failures, no request sent."""
+
+
+class RecoveryPaused(TimeoutError):
+    """Time reserved for a supplemental run is over. Preserve completed pages."""
+
+
+def bounded_loader(loader, *, recovery=False):
     """Skip the rest of an unreachable host after three failed page loads."""
     failures = {}
     lock = threading.Lock()
+    next_read = {}
+    # Recovery shares a publication with the news editor. Stop issuing requests
+    # after four minutes and let collect() return all successful observations.
+    deadline = time.monotonic() + 240 if recovery else None
 
     def load(url):
         host = urllib.parse.urlsplit(url).hostname
         with lock:
             if failures.get(host, 0) >= 3:
-                raise ConnectionError('Host temporarily unavailable')
+                raise HostSkipped('Host temporarily unavailable')
+            when = time.monotonic()
+            delay = max(0, next_read.get(host, 0) - when) if loader is fetch else 0
+            if deadline is not None and when + delay >= deadline:
+                raise RecoveryPaused()
+            next_read[host] = when + delay + (1.5 if host == 'hz.5i5j.com' else 0.6)
+        if delay:
+            time.sleep(delay)
+            with lock:
+                if failures.get(host, 0) >= 3:
+                    raise HostSkipped('Host temporarily unavailable')
         try:
-            html = loader(url)
+            html = fetch(url, recovery=True) if recovery and loader is fetch else loader(url)
         except urllib.error.HTTPError:
             # An HTTP response is not a connection failure.
             raise
@@ -730,14 +846,14 @@ def retained_candidates(items, checked):
             stale.append(item)
         else:
             current.append(item)
-    current.sort(key=lambda x: not x['source'].startswith('resale-watch-'))
+    current.sort(key=lambda x: not x['source'].startswith(('resale-watch-', 'resale-iw-')))
     for values in (stale, missing):
         values.sort(key=lambda x: x['checkedAt'], reverse=True)
     return (current + stale + missing[:MAX_MISSING])[:MAX_ITEMS]
 
 
 def collect(previous=None, loader=fetch, failed_only=False):
-    loader = bounded_loader(loader)
+    loader = bounded_loader(loader, recovery=failed_only)
     previous = previous or {}
     old_items = {x['id']: x for x in previous.get('items', [])}
     old_sources = {x['id']: x for x in previous.get('sources', [])}
@@ -755,7 +871,12 @@ def collect(previous=None, loader=fetch, failed_only=False):
                 outcomes[cfg['id']] = None
         configs = [dict(cfg, resume=old_sources[cfg['id']].get('pages', []))
                    for cfg in configs if cfg['id'] in old_sources and cfg['id'] not in outcomes]
-    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        # Try every independent host before revisiting a long district list.
+        by_host = {}
+        for cfg in configs:
+            by_host.setdefault(urllib.parse.urlsplit(cfg['url']).hostname, []).append(cfg)
+        configs = [group[i] for i in range(len(configs)) for group in by_host.values() if i < len(group)]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1 if failed_only else 2) as pool:
         for config, found, pages in pool.map(lambda c: read_source(c, loader), configs):
             success = all(p['ok'] for p in pages)
             old_check = old_sources.get(config['id'], {})
@@ -847,8 +968,8 @@ def collect(previous=None, loader=fetch, failed_only=False):
     if not failed_only:
         enrich(items, loader)
     return {'schema': 1, 'updatedAt': checked, 'sources': checks, 'items': items,
-            'watchTrends': previous.get('watchTrends', {}),
-            'coverage': '主选和补充小区按目标面积每天各查住宅列表前 30 条，采集时不限总价。另查西湖、余杭、上城新房各最多 3 页，我爱我家每区另核对最多 2 个在售普通住宅楼盘的公开户型。另查部分板块 300–350 万住宅及西溪悦城。按平台编号去重，最多 1000 条。未再出现的旧记录最多保留 7 天、共 120 条。不代表完整在售清单。',
+            **{k: previous.get(k, {}) for k in ('watchTrends', 'targetTrends', 'iwTargetTrends')},
+            'coverage': '房天下按目标面积每天各查住宅列表前 30 条。我爱我家另查 7 个小区公开列表前 30 套，按平台独立记录，采集时不限总价。另查西湖、余杭、上城新房各最多 3 页，我爱我家每区另核对最多 2 个在售普通住宅楼盘的公开户型。另查部分板块 300–350 万住宅及西溪悦城。按平台编号去重，最多 1000 条。未再出现的旧记录最多保留 7 天、共 120 条。不代表完整在售清单。',
             'notice': '每天北京时间 09:12 开始检查。页面报价不等于成交价或可售承诺，税费、车位和装修另核实。'}
 
 

@@ -43,6 +43,7 @@ const book = require(path.resolve(process.env.NEWS_TEST_SITE || "_site", "guide/
       );
       await page.locator("#chapter-intro summary").click();
       assert(await page.locator("#chapter-intro > div").isVisible());
+      await page.waitForFunction(() => document.querySelector("#chapter-intro > div").textContent.length > 20);
       await page.locator(".guide-entry details summary").first().click();
       await page.waitForFunction(() =>
         document.querySelector(".entry-body").textContent.includes("备注："),

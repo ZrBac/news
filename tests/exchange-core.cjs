@@ -134,3 +134,13 @@ test("reverse conversion rounds half cents exactly", () => {
   assert.equal(convertAmount("45", .045, true), "1000.00");
   assert.equal(convertAmount("5", 0, true), null);
 });
+test("empirical 30-day percentile counts only earlier lower quotes, ignoring ties and stale data", () => {
+  const data = fixture();
+  for (const item of data.points) item.rate = 7;
+  data.points.at(-3).rate = 6.99;
+  data.points.at(-2).rate = 8;
+  const info = analyze(data, TODAY);
+  assert.equal(info.percentile, Math.round(100/(info.samples-1)));
+  assert.equal(analyze({...data,status:"error"}, TODAY).percentile,null);
+  assert.equal(analyze(data, "2026-10-15").percentile,null);
+});

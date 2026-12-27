@@ -200,7 +200,7 @@ window.NewsMarketViews = function (context) {
     panel.innerHTML = `${tabs}<section class="fx-summary${info.low ? " is-low" : ""}"><div class="fx-heading"><h2>${name} <span>${exchangeCurrency} / CNY</span></h2>${alert}</div>
       <p class="fx-unit">1 ${name}兑人民币</p><p class="fx-value">${rateText(info.latest.rate)} <small>元</small></p>
       <p class="price-published">报价日期 ${escape(info.latest.date)} · 每日参考汇率</p><p class="fx-status">${status}</p>
-      ${info.complete ? `<p class="price-published">30天区间最低 ${rateText(info.min)} · 最高 ${rateText(info.max)} · 均值 ${rateText(info.mean)}${info.position === null ? "" : " · 当前位于区间的 " + info.position + "%"}<br> ${escape(info.windowStart)} 至 ${escape(info.windowEnd)} · ${info.samples} 个报价日</p>` : ""}</section>
+      ${info.complete ? `<p class="price-published">30天区间最低 ${rateText(info.min)} · 最高 ${rateText(info.max)} · 均值 ${rateText(info.mean)}${info.percentile === null ? "" : `<br>近 30 天分位 · ${info.percentile}%（越低越便宜）`}<br> ${escape(info.windowStart)} 至 ${escape(info.windowEnd)} · ${info.samples} 个报价日</p>` : ""}</section>
       <div class="fx-target">
         <label for="fx-target">目标汇率 · 1 ${name}兑人民币</label>
         <div><input id="fx-target" type="text" inputmode="decimal" autocomplete="off" placeholder="选填" aria-describedby="fx-target-result"/>
@@ -233,7 +233,7 @@ window.NewsMarketViews = function (context) {
         .join("")}</tbody></table></details>
       <div class="fx-notes"><p>来源：<a href="${escape(safeUrl(data.sourceUrl))}" target="_blank" rel="noopener noreferrer">欧洲央行（ECB）参考汇率 ↗</a>。由同日人民币兑欧元报价除以${name}兑欧元报价换算；不是银行现汇买入价或卖出价。</p>
       <p>随网站自动检查更新，来源通常在欧洲工作日每日发布一次。周末及休市日不新增报价，图表只连接已公布的数据点。</p>
-      <p>提醒比较截至最新报价日期的30个自然日（含当天），达到或并列最低均高亮；按六位小数比较，历史不足、获取失败或报价超过4天时暂停提醒。</p>
+      <p>分位按此前报价日中汇率低于本次的比例计算，报价相同不计入低于。提醒比较截至最新报价日期的30个自然日（含当天），达到或并列最低均高亮；按六位小数比较，历史不足、获取失败或报价超过4天时暂停提醒。</p>
       ${data.checkedAt ? `<p>最近检查 ${escape(formatTime(data.checkedAt))}（北京时间）；检查时间不代表新报价。</p>` : ""}</div>`;
     bindTarget(info);
     updateExchangeConversion();

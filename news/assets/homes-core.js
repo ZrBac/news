@@ -78,6 +78,18 @@
     return community.targets.find((t) => candidate.areas[0] >= t.areas[0] &&
       candidate.areas[1] <= t.areas[1] && t.rooms.includes(rooms)) || null;
   }
+  function changesSince(candidate, since, asOf = Date.now()) {
+    if (candidate.stale || candidate.missing || !since) return [];
+    const after = stamp => Date.parse(stamp) > since && Date.parse(stamp) <= asOf;
+    const labels = [];
+    if (after(candidate.firstSeen)) labels.push("新收录");
+    if (after(candidate.reappearedAt)) labels.push("重新出现");
+    if (candidate.priceBasis === "listing" && candidate.history?.some(e => {
+      const price = e.changes?.total;
+      return after(e.at) && price?.to > 0 && price.from > price.to;
+    })) labels.push("降价");
+    return labels;
+  }
   function recentChange(candidate, asOf = Date.now()) {
     if (candidate.missing || candidate.stale) return null;
     const recent = value => {
@@ -94,6 +106,7 @@
         return {at: priceEvent.at, label: "挂牌降 " + Number((amount.from - amount.to).toFixed(2)) + " 万", rank: 0};
       return {at: events[0].at, label: "来源信息有变化", rank: 2};
     }
+    if (recent(candidate.reappearedAt)) return {at: candidate.reappearedAt, label:"重新出现", rank:1};
     return recent(candidate.firstSeen) ? {at: candidate.firstSeen, label: "新收录", rank: 1} : null;
   }
   function comparable(c, group) {
@@ -113,5 +126,5 @@
     return {start, drop: Math.round(100 * (start - c.total)) / 100,
       days: Math.max(1, Math.floor((now - Date.parse(c.firstSeen)) / 86400000) + 1) || 1};
   }
-  return { comparable, listingKey, priceTrace, candidateFits, watchCommunity, watchTarget, buildingFloors, recentChange };
+  return { changesSince, comparable, listingKey, priceTrace, candidateFits, watchCommunity, watchTarget, buildingFloors, recentChange };
 });

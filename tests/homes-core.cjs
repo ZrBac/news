@@ -81,3 +81,13 @@ test("Listing comparisons keep different floors and layouts apart", () => {
   assert.deepEqual(H.comparable(unit,{samples}),[samples[0]]);
   assert.equal(H.priceTrace(unit).drop,25);
 });
+test("since-visit changes exclude stale records and old prices", () => {
+  const after = Date.parse("2026-12-25T12:00:00Z"), now = after + 86400000;
+  const at = new Date(now).toISOString();
+  const row = {priceBasis:"listing", firstSeen:"2026-12-01", reappearedAt:at,
+    history:[{at, changes:{total:{from:350,to:340}}}]};
+  assert.deepEqual(H.changesSince(row, after, now), ["重新出现", "降价"]);
+  assert.deepEqual(H.changesSince({...row,stale:true}, after, now), []);
+  assert.deepEqual(H.changesSince(row, now, now), []);
+  assert.deepEqual(H.changesSince(row, 0, now), []);
+});

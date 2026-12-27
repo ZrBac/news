@@ -74,7 +74,8 @@ def reports(data):
 def recover_listings(now, patch):
     # Piggyback on one afternoon editorial run, never on the live news path.
     local = now.astimezone(BEIJING)
-    if local.hour != 15:
+    # A delayed editorial run can still recover the morning snapshot once.
+    if not 15 <= local.hour <= 21:
         return
     try:
         packet = previous('home-candidates')
@@ -82,7 +83,7 @@ def recover_listings(now, patch):
         if not checked:
             return
         last = checked.astimezone(BEIJING)
-        if (last.date() != local.date() or last.hour >= 13 or
+        if (last.date() != local.date() or last.hour >= 15 or
                 not any(not s.get('ok') for s in packet['sources'])):
             return
         path = DATA / 'home-candidates.json'

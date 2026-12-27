@@ -68,6 +68,8 @@
 .outing-records { list-style: none; padding: 0; font-size: 12px; }
 .outing-records li { display: flex; align-items: center; justify-content: space-between; gap: 10px; border-top: 1px solid var(--line); }
 .outing-records span { overflow-wrap: anywhere; }
+.trip-switch { display: flex; flex-wrap: wrap; gap: 0 20px; font-size: 13px; }
+.trip-switch button { min-height: 34px; }
 [data-trip-more] { min-height: 44px; }
 .outing-facts { margin: 10px 0; color: var(--secondary); font-size: 13px; line-height: 1.7; }
 .outing-facts summary { cursor: pointer; min-height: 36px; padding: 7px 0; }

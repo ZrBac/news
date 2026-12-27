@@ -192,8 +192,13 @@ async function stageMissing(cache, paths, report, keepCore = false) {
     Array.from({ length: Math.min(3, missing.length) }, async () => {
       while (cursor < missing.length) {
         const path = missing[cursor++];
+        // Reuse only exact content-addressed files. Always refresh documents,
+        // manifests and data that can change without changing their URL.
         let response;
-        for (let attempt = 0; attempt < 2; attempt++) {
+        if (/^\/(?:assets\/news\/[\w.-]+|guide\/chapters\/\d+)\.[a-f0-9]{12}\.(?:js|css|json|svg|png)$/.test(path)) {
+          try { response = await savedResource(path); } catch {}
+        }
+        for (let attempt = 0; !response && attempt < 2; attempt++) {
           try {
             response = await download(path);
             break;
@@ -243,11 +248,6 @@ self.addEventListener("install", (event) => {
       }
       for (const page of pages) {
         try {
-          if (page === "guide") for (const path of GUIDE_FILES) {
-            if (await cache.match(path)) continue;
-            const saved = await savedResource(path);
-            if (saved) await cache.put(path, saved);
-          }
           await repairShell(page);
         } catch { /* Retain the previous complete page until repaired. */ }
       }

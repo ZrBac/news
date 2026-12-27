@@ -93,16 +93,30 @@
       fresh(trip?.weather?.updatedAt,48,now), rows.filter(p => p && typeof p === 'object')
         .map(p => [sessionAvailable(p, now), window.OutingLibrary.newlyAdded(p, now), campingEligible(p, now), bookingEligible(p, now), p.discovery ? fresh(p.verifiedAt,48,now) : !p.dynamic || fresh(p.verifiedAt,7*24,now)])]);
   }
-  let onlyNew = false;
+  function decisionLine(p, w, cost, booking, map, stale) {
+    const weather = `${stale ? "上次预报 " : ""}${weatherNames[w.code] || "预报"} ${Math.round(w.low)}–${Math.round(w.high)}℃`;
+    // Keep source qualifiers (e.g. "部分免费" or "需提前预约"). Never infer
+    // a price, available seat or driving time from a district name.
+    const short = value => value?.replace(/^(?:费用|参与方式|预约方式|票价)[：:]\s*/, "").split(/[；;。\n]/)[0];
+    const price = short(cost), signup = short(booking);
+    const facts = [weather];
+    if (price && price.length <= 14) facts.push(price);
+    else if (cost) facts.push("费用见详情");
+    if (signup && signup.length <= 14) facts.push(signup);
+    else if (booking || p.bookingUrl || p.needsBooking) facts.push("预约见详情");
+    return `<p class="trip-note">${esc(facts.join(" · "))}${map ? ` · <a href="${esc(map)}" target="_blank" rel="noopener noreferrer">查车程 ↗</a>` : ""}</p>`;
+  }
+
+  let onlyNew = false, rotationKey = "", previousOrder = [];
   let lastRender, clockState, visiblePicks = new Map();
-  function render(data, state, formatTime) {
+  function render(data, state, formatTime, rotate = false) {
     lastRender = [data, state, formatTime];
     clockState = clockSignature(data);
     const panel = document.querySelector("#outing-recommendations");
     if (!panel) return;
     const expanded = new Set(Array.from(panel.querySelectorAll(".trip-details[open]"),
       (details) => details.closest("li").dataset.tripKey));
-    const moreOpen = panel.querySelector("[data-trip-more]")?.getAttribute("aria-expanded") === "true";
+    const moreOpen = !rotate && panel.querySelector("[data-trip-more]")?.getAttribute("aria-expanded") === "true";
     panel.hidden = true;
     delete panel.dataset.awaitingEdition;
     panel.innerHTML = "";
@@ -117,7 +131,7 @@
       panel.hidden = false;
       panel.dataset.awaitingEdition = "true";
       panel.innerHTML = heading + `<p class="trip-note">${esc(reason)}${action}</p>`;
-      window.OutingProfile?.sync(false);
+      if (!rotate) window.OutingProfile?.sync(false);
     };
     if (trip?.weekendStart !== start || trip.weekendEnd !== end || !validDate(trip.updatedAt) || !Array.isArray(trip.picks)) {
       const previousEnd = trip?.weekendEnd;
@@ -133,7 +147,7 @@
     const candidates = trip.picks.concat(trip.alternatives || []).filter((p) => {
       if (!p || typeof p !== "object") return false;
       const weather = forecast(trip, p);
-      if (/演唱会|音乐会|协奏曲欣赏/.test(p.name)) return false;
+      if (/演唱会|音乐会|协奏曲欣赏|滑板/.test(p.name)) return false;
       if (!p.discovery && /剧院|剧场|话剧|音乐剧/.test(p.name)) return false;
       if (p.discovery && (p.performance || /话剧|舞台剧|音乐剧|脱口秀|即兴喜剧|相声专场|戏剧演出|舞剧/.test(p.name)) &&
           (!p.sessionTime || !(url(p.bookingUrl) || p.facts?.some(f => f.kind === "booking")))) return false;
@@ -148,35 +162,44 @@
         !window.OutingLibrary.excluded.test(p.name) && !window.OutingProfile?.excludes(p);
     });
     const confirmed = p => Boolean(p.area && p.start && p.end && p.setting && p.setting !== "unknown");
-    const picks = candidates.filter(p => p.discovery === true)
-      .sort((a, b) => Number(confirmed(b)) - Number(confirmed(a))).slice(0, 12);
-    const backups = candidates.filter(p => p.discovery !== true).slice(0, 12);
-    const combined = [], used = new Set();
-    const kind = p => p.kind || (p.discovery ? /手作|手工|工坊|缝纫/.test(p.name)?'手作':p.type : p.type==='rainy' ? /手作|手工|拼豆|陶艺|缝纫/.test(p.name)?'手作':/剧院|剧场|话剧/.test(p.name)?'culture':/书店|图书馆/.test(p.name)?'阅读':'运动' : p.type);
-    const ranked = [...picks.filter(confirmed), ...picks.filter(p => !confirmed(p)), ...backups];
-    // Prefer something possible today. Rotate broad activities before
-    // filling in subtypes such as two different kinds of cultural events.
-    ranked.sort((a,b) => Number(b.day === today) - Number(a.day === today));
-    const types = new Set();
-    for (const p of ranked) {
-      const type = p.type === "rainy" ? kind(p) : p.type || kind(p);
-      if (!types.has(type) && !used.has(kind(p))) {
-        combined.push(p); types.add(type); used.add(kind(p));
-      }
-      if (combined.length === 3) break;
-    }
-    for (const p of ranked) {
-      if (!used.has(kind(p))) { combined.push(p); used.add(kind(p)); }
-    }
-    for (const p of ranked) if (!combined.includes(p)) combined.push(p);
+    const profile = window.OutingProfile?.snapshot() || { settings: {}, records: [] };
+    const wanted = new Set(profile.records.filter(r => r.status === "want").map(r => r.id));
+    const kind = p => p.kind || (/手作|手工|拼豆|陶艺|缝纫/.test(p.name) ? "手作" :
+      /书店|图书馆/.test(p.name) ? "阅读" : /剧院|剧场|话剧/.test(p.name) ? "戏剧" : p.type);
     const isNew = p => p.discovery || window.OutingLibrary.newlyAdded(p, now);
-    const freshPicks = combined.filter(isNew);
-    const canFilter = freshPicks.length && freshPicks.length < combined.length;
-    const suggestions = (onlyNew && canFilter ? freshPicks : combined).slice(0,12);
+    const unique = [...new Map(candidates.map(p => [p.id, p])).values()];
+    const freshPicks = unique.filter(isNew);
+    const canFilter = freshPicks.length > 0 && freshPicks.length < unique.length;
+    const rows = onlyNew && canFilter ? freshPicks : unique;
+    const key = JSON.stringify([trip.updatedAt, today, onlyNew, rows.map(p => [p.id, wanted.has(p.id)])]);
+    if (key !== rotationKey) previousOrder = [];
+    rotationKey = key;
+    rows.sort((a,b) => Number(b.day === today) - Number(a.day === today) ||
+      Number(wanted.has(b.id)) - Number(wanted.has(a.id)) ||
+      Number(!!b.discovery) - Number(!!a.discovery) || Number(confirmed(b)) - Number(confirmed(a)));
+    // Keep unseen options ahead of the last three. Recheck the actual pool
+    // (including dates, weather and shared feedback) on every local rotation.
+    if (previousOrder.length) {
+      const order = rotate ? previousOrder.slice(3).concat(previousOrder.slice(0,3)) : previousOrder;
+      rows.sort((a,b) => order.indexOf(a.id) - order.indexOf(b.id));
+    }
+    const suggestions = [], used = new Set(), groups = new Set();
+    const group = p => p.type === "rainy" ? kind(p) : p.type || kind(p);
+    while (rows.length) {
+      if (!(suggestions.length % 3)) { used.clear(); groups.clear(); }
+      const choices = rotate && suggestions.length < 3 ? rows.filter(p => !previousOrder.slice(0,3).includes(p.id)) : [];
+      const pool = choices.length ? choices : rows;
+      const pick = pool.find(p => !groups.has(group(p)) && !used.has(kind(p))) ||
+        pool.find(p => !used.has(kind(p))) || pool[0];
+      suggestions.push(pick);
+      used.add(kind(pick)); groups.add(group(pick));
+      rows.splice(rows.indexOf(pick), 1);
+    }
+    previousOrder = suggestions.map(p => p.id);
+    suggestions.length = Math.min(12, suggestions.length);
     visiblePicks = new Map(candidates.map(p => [p.id, p]));
     panel.hidden = false;
     const updated = esc(formatTime(trip.updatedAt));
-    const profile = window.OutingProfile?.snapshot() || { settings: {}, records: [] };
     const statuses = { visited: "去过", want: "想去", dismiss: "不感兴趣" };
     const cards = (items) => items.map((p, index) => {
       const primary=p.discovery === true;
@@ -193,11 +216,13 @@
       const description = (primary ? [p.summary, p.novelty, p.details] : [p.details, p.summary, p.news?.[0]?.title])
         .find(text => typeof text === "string" && text.trim() && !/^(?:周[六日]|当天|当日)?降水概率/.test(text));
       const lead = description || (primary ? "具体场次见主办方公告。" : "开放时间与路线见地点资料。");
-      const map = url(p.mapUrl) || (p.area ? "https://uri.amap.com/search?city=杭州&keyword=" + encodeURIComponent(p.area) : "");
+      const destination = primary ? p.area : p.name;
+      const map = url(p.mapUrl) || (destination ? "https://uri.amap.com/search?city=杭州&keyword=" + encodeURIComponent(destination) : "");
       return `<li data-trip-key="${esc(key)}" data-outing-id="${esc(p.id)}"${index >= 3 ? ` data-trip-extra${moreOpen ? "" : " hidden"}` : ""}>
         <p class="trip-kind">${primary?"限时活动":window.OutingLibrary.newlyAdded(p, now)?"新收录":"常设去处"} · ${esc({indoor:"室内",outdoor:"室外",mixed:"含室外区域",unknown:"场地待确认"}[p.setting] || "场地待确认")}${p.weatherMode === "rain-break" ? " · 雨停可去" : ""}</p>
         <h3>${esc(p.name)}</h3><p class="trip-reason">${esc(lead.slice(0,110))}</p>
         <p class="trip-location">${p.day === today ? "今天 · " : ""}${esc(p.day.slice(5).replace('-','/'))}${p.sessionTime ? " " + esc(p.sessionTime) : ""}${p.area && p.name.includes(p.area) ? "" : " · "+esc(p.area || region.name)}</p>
+        ${decisionLine(p, w, cost, booking, map, stale)}
         <div class="trip-actions"><details class="trip-details"${expanded.has(key) ? " open" : ""}><summary>详情</summary>
           <p class="trip-weather">${esc(region.name)} · ${esc(p.day.slice(5))} ${esc(weatherNames[w.code] || "天气预报")} ${esc(Math.round(w.low))}—${esc(Math.round(w.high))}℃ · 降水概率 ${esc(w.rainProbability)}%</p>
           <p class="trip-note">预报获取于 ${esc(formatTime(trip.weather.updatedAt))}</p>
@@ -208,7 +233,7 @@
           <p><strong>费用：</strong>${esc(cost || "来源未公布，需确认两人总价")}${cost ? "（原文口径，两人总价以报名页为准）" : ""}</p>
           <p><strong>预约：</strong>${esc(booking || "是否需预约及余位待确认")}</p>` : `<p class="trip-note">常设地点 · 周末开放与余位待确认。${validDate(p.addedAt) ? " 收录于 " + esc(formatTime(p.addedAt)) + "。" : ""}</p>`}
           ${newsLinks.map(n => `<p class="trip-news"><a href="${esc(url(n.url))}" target="_blank" rel="noopener noreferrer">${esc(n.title)} ↗</a><span>报道 ${esc(formatTime(n.publishedAt))}</span></p>`).join("")}
-          <div class="trip-links">${reference}${map ? `<a href="${esc(map)}" target="_blank" rel="noopener noreferrer">查路线和车程 ↗</a>` : ""}${p.bookingUrl && url(p.bookingUrl) ? `<a href="${esc(url(p.bookingUrl))}" target="_blank" rel="noopener noreferrer">预约入口 ↗</a>` : ""}${links.map(l => `<a href="${esc(url(l.url))}" target="_blank" rel="noopener noreferrer">${esc(l.label || "来源原文")} ↗</a>`).join("")}</div>
+          <div class="trip-links">${reference}${p.bookingUrl && url(p.bookingUrl) ? `<a href="${esc(url(p.bookingUrl))}" target="_blank" rel="noopener noreferrer">预约入口 ↗</a>` : ""}${links.map(l => `<a href="${esc(url(l.url))}" target="_blank" rel="noopener noreferrer">${esc(l.label || "来源原文")} ↗</a>`).join("")}</div>
           ${p.campingAccess ? `<p class="trip-note">${esc(p.campingAccess.parking)} ${esc(p.campingAccess.stove)} <a href="${esc(url(p.campingAccess.url))}" target="_blank" rel="noopener noreferrer">营地安排 ↗</a></p>` : ""}
           ${p.needsBooking && url(p.openingEvidence?.url) ? `<p><a href="${esc(url(p.openingEvidence.url))}" target="_blank" rel="noopener noreferrer">查看预约依据 ↗</a></p>` : ""}
           ${p.verifiedAt ? `<p class="trip-note">来源核对 ${esc(formatTime(p.verifiedAt))}；开放、费用与余位以主办方最新公告为准。</p>` : ""}
@@ -219,10 +244,11 @@
     }).join("");
     panel.innerHTML = `${heading}
       <p class="trip-note">${suggestions.length} 个选择 · ${suggestions.filter(p=>p.discovery).length} 个限时活动 · ${updated} 核对${stale?' · 本轮暂未更新完成':''}</p>
-      ${canFilter ? `<button class="text-button" data-trip-new aria-pressed="${onlyNew}">${onlyNew ? "看全部选择" : "只看限时和新收录"}</button>` : ""}
+      <div class="trip-switch">${suggestions.length > 3 ? '<button class="text-button" data-trip-rotate>换个方向</button>' : ""}
+      ${canFilter ? `<button class="text-button" data-trip-new aria-pressed="${onlyNew}">${onlyNew ? "看全部选择" : "只看限时和新收录"}</button>` : ""}</div>
       ${suggestions.length?`<ul class="trip-list trip-discoveries">${cards(suggestions)}</ul>`:'<p class="trip-empty">暂未核实到符合建议、日期和天气条件的安排，可以调整建议或自己找地方。</p>'}
       ${suggestions.length>3?`<button class="text-button" data-trip-more aria-expanded="${moreOpen}">${moreOpen?'收起':`再看 ${suggestions.length-3} 个选择`}</button>`:''}`;
-    window.OutingProfile?.sync(false);
+    if (!rotate) window.OutingProfile?.sync(false);
   }
   document.addEventListener("submit", event => {
     if (event.target.matches("[data-outing-settings]")) {
@@ -242,6 +268,11 @@
     if(visited) {const r=window.OutingProfile.snapshot().records.find(r=>r.id===visited.dataset.recordVisited);if(r)window.OutingProfile.mark({...r,name:r.title},'visited');return;}
     const remove = event.target.closest("[data-outing-remove]");
     if (remove) { window.OutingProfile?.update({action:"remove",id:remove.dataset.outingRemove}); return; }
+    if (event.target.closest("[data-trip-rotate]") && lastRender) {
+      render(...lastRender, true);
+      document.querySelector("[data-trip-rotate]")?.focus({preventScroll:true});
+      return;
+    }
     if (event.target.closest("[data-trip-new]") && lastRender) {
       onlyNew = !onlyNew;
       render(...lastRender);

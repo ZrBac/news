@@ -46,6 +46,22 @@ class SourceQualityTests(unittest.TestCase):
             collector.collect_if_due(self.sources[1], now, state)
             self.assertEqual(run.call_count, 2)
 
+    def test_two_quiet_weeks_reduce_only_general_aggregator_polls(self):
+        from unittest.mock import patch
+        source = dict(self.sources[0], url="https://news.google.com/rss/search?q=abc")
+        state = None
+        for i in range(14):
+            state, _, _ = self.update(state, [], now=self.now+timedelta(days=i), sources=[source])
+        with patch.object(collector, 'collect', return_value=([], {})) as run:
+            _, deferred = collector.collect_if_due(source, self.now+timedelta(days=13,hours=1), state)
+            self.assertTrue(deferred['quiet'])
+            run.assert_not_called()
+            collector.collect_if_due(source, self.now+timedelta(days=14), state)
+            collector.collect_if_due(dict(source,category='models'), self.now+timedelta(days=13), state)
+            state['sources']['a']['daily'][-1]['newCount'] = 1
+            collector.collect_if_due(source, self.now+timedelta(days=13), state)
+            self.assertEqual(run.call_count, 3)
+
     def test_first_collection_is_a_baseline_not_a_fabricated_week(self):
         state, public, statuses = self.update(None, [self.article('a', 'old-feed')],
                                              baseline=[self.article('b', 'archived')])

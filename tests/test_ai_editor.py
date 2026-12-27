@@ -92,6 +92,20 @@ class EditorialTests(unittest.TestCase):
             self.assertEqual(ai.edit_news(client, data, state, self.now), first)
             self.assertEqual(len(calls), 1)
 
+    def test_exact_reprints_are_edited_once_and_keep_individual_links(self):
+        with tempfile.TemporaryDirectory() as folder:
+            transport = Mock(return_value=self.response({'groups': [self.group]}))
+            client = ai.Client('x', self.config, {}, Path(folder)/'state.json', self.now, transport)
+            clone = dict(self.a, id='mirror', sourceId='copy', url='https://copy.example/reprint')
+            data = {'articles': [self.a, self.b, clone]}
+            records = ai.edit_news(client, data, client.state, self.now)
+            self.assertNotIn('mirror', str(transport.call_args))
+            self.assertEqual(records['a'], records['mirror'])
+            data['articles'].append(dict(clone,id='another'))
+            second = ai.edit_news(client, data, client.state, self.now)
+            self.assertEqual(second['another'], second['a'])
+            self.assertEqual(transport.call_count, 1)
+
     def test_missing_news_results_retry_once_after_six_hours_and_changed_sources_reset(self):
         with tempfile.TemporaryDirectory() as folder:
             transport = Mock(return_value=self.response({'groups': []}))

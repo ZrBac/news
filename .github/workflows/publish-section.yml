@@ -122,6 +122,7 @@ jobs:
           if [[ -s .cache/published/book.json ]]; then cp .cache/published/book.json news/guide/book.json; fi
           python scripts/sync_life_guide.py --published-fallback
           python scripts/build_news.py
+          python scripts/check_publication.py
       - uses: actions/setup-node@v6
         if: steps.revision.outputs.test == 'true'
         with:
@@ -170,3 +171,5 @@ jobs:
         with:
           path: .cache/published
           key: published-v2-${{ github.run_id }}-${{ inputs.scope }}-${{ github.run_attempt }}
+      - name: Confirm the published revision and section manifest
+        run: python scripts/check_publication.py --live

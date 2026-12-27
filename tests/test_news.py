@@ -715,7 +715,10 @@ class BuildTests(unittest.TestCase):
                 index = json.loads((output / guide_data.lstrip('/')).read_text())
                 self.assertEqual(len(index['entries']), len(book['entries']))
                 self.assertTrue(all('body' not in entry for entry in index['entries']))
-                self.assertEqual(index['entries'], [{key: value for key, value in entry.items() if key != 'body'}
+                self.assertTrue(all('intro' not in c for c in index['chapters']))
+                urls = {c['id']: c['url'] for c in index['chapters']}
+                restored = [dict(entry, url=entry.get('url', urls[entry['chapter']])) for entry in index['entries']]
+                self.assertEqual(restored, [{key: value for key, value in entry.items() if key != 'body'}
                                                    for entry in book['entries']])
                 self.assertNotIn('guide-book.', ''.join(shell))
                 self.assertNotIn('AI 问答', guide)
@@ -727,6 +730,7 @@ class BuildTests(unittest.TestCase):
                 self.assertTrue(all(file not in shell for file in chapter_files))
                 chapter = json.loads((output / index['chapters'][14]['file'].lstrip('/')).read_text())
                 self.assertEqual(chapter['revision'], index['revision'])
+                self.assertEqual(chapter['intro'], book['chapters'][14]['intro'])
                 self.assertTrue(all('备注：' in entry['body'] for entry in chapter['entries']))
                 static = (output / 'guide/read/15/index.html').read_text()
                 self.assertIn('押金', static)
@@ -752,7 +756,7 @@ class BuildTests(unittest.TestCase):
                     expected = (ROOT / 'news/assets' / f'{name}.{extension}').read_bytes()
                     if name == 'app':
                         expected = b'\n'.join((ROOT / 'news/assets' / script).read_bytes()
-                                              for script in ('outings-profile.js','market-views.js','brief.js','app.js'))
+                                              for script in ('outings-profile.js','market-views.js','brief.js','category-picker.js','app.js'))
                     self.assertEqual((output / match.group(0).lstrip('/')).read_bytes(), expected)
                 # Hourly news publications must not force a new application-shell update.
                 data.write_text(json.dumps({'articles': [], 'updatedAt': '2026-09-24T07:00:00Z'}))

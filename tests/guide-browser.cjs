@@ -42,8 +42,10 @@ const book = require(path.resolve(process.env.NEWS_TEST_SITE || "_site", "guide/
         ),
       );
       await page.locator("#chapter-intro summary").click();
-      assert(await page.locator("#chapter-intro > div").isVisible());
-      await page.waitForFunction(() => document.querySelector("#chapter-intro > div").textContent.length > 20);
+      const intro = page.locator('#chapter-intro[open] > div[data-chapter="15"][data-loaded="true"]');
+      await intro.waitFor({state: "visible"});
+      const expectedIntro = book.chapters.find(chapter => chapter.id === 15).intro;
+      assert((await intro.innerText()).includes(expectedIntro.slice(0, 16).trim()));
       await page.locator(".guide-entry details summary").first().click();
       await page.waitForFunction(() =>
         document.querySelector(".entry-body").textContent.includes("备注："),

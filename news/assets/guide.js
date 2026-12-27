@@ -147,10 +147,19 @@
     const chapter = book?.chapters.find(c => c.id === id);
     const panel = $("#chapter-intro");
     panel.hidden = !chapter;
-    if (!chapter || !panel.open) return;
+    if (!chapter) return;
     const content = panel.querySelector("div");
+    // Native details can paint before the asynchronous toggle event. Clear
+    // the previous chapter and provide immediate feedback without prefetch.
+    if (content.dataset.chapter !== String(id)) {
+      content.dataset.chapter = String(id);
+      delete content.dataset.loaded;
+      content.textContent = "正在加载章节导读…";
+    }
+    if (!panel.open || content.dataset.loaded === "true") return;
     if (typeof chapter.intro === "string") {
       content.innerHTML = markdown(chapter.intro, chapter.url);
+      content.dataset.loaded = "true";
       return;
     }
     content.textContent = "正在加载章节导读…";
@@ -159,7 +168,7 @@
       return loadChapter(id);
     }) : loadChapter(id);
     ready.catch(() => {
-      if (Number($("#guide-chapter").value) === id)
+      if (Number($("#guide-chapter").value) === id && !content.dataset.loaded)
         content.innerHTML = `暂未加载，<a href="/guide/read/${id}/">直接阅读本章</a>`;
     });
   }

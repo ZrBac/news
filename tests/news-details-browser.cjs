@@ -60,6 +60,10 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     packet.articles.push(...expanded);
     packet.gamingArticles = expanded.filter(a => a.category === 'gaming');
     packet.housingArticles = expanded.filter(a => a.category === 'housing');
+    // A navigation during first activation can miss clients.claim() and
+    // leave the replacement document uncontrolled until another navigation.
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await page.waitForFunction(() => !!navigator.serviceWorker.controller);
     await page.reload({waitUntil:'domcontentloaded'});
     for (const article of expanded) {
       await page.locator(`[data-filter="${article.category}"]`).click();

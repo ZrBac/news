@@ -1,0 +1,23 @@
+[Unit]
+Description=Recover interrupted public housing lists for the news site
+After=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/zrbac-news-homes.env
+Environment=TZ=Asia/Shanghai
+ExecCondition=/bin/sh -c 'test "$(/usr/bin/cat /var/lib/zrbac-news-homes/attempted 2>/dev/null)" != "$(/usr/bin/date +%%F)"'
+ExecStart=/usr/local/sbin/zacai-heavy -- /usr/bin/setpriv --reuid=zrbac-homes --regid=zrbac-homes --init-groups --no-new-privs /usr/bin/python3 -B /opt/zrbac-news-homes/scripts/home_recovery.py /var/lib/zrbac-news-homes
+SuccessExitStatus=75
+Restart=no
+TimeoutStartSec=320
+Nice=15
+CPUQuota=30%
+IOWeight=10
+MemoryMax=160M
+MemorySwapMax=0
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/zrbac-news-homes

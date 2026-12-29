@@ -116,7 +116,8 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     assert.match(await page.locator(".candidate-card").innerText(), /来源未更新，上次记录于/);
     assert.equal(await page.locator("#candidate-changes button").count(),0);
     await page.selectOption("#candidate-community","all");
-    assert.match(await page.locator("#candidate-message").innerText(),/1 个来源未更新/);
+    assert.match(await page.locator("#candidate-message").innerText(),/部分列表未更新/);
+    assert.match(await page.locator("#candidate-issues").textContent(), /1 个列表未完整更新/);
     assert.equal(await page.locator('[data-candidate="old-small"],[data-candidate="excluded"]').count(),0);
     assert.equal(await page.locator('[data-candidate="dong-other"]').count(),1);
     await page.selectOption("#candidate-community","priority");
@@ -127,6 +128,37 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8765";
     await page.setViewportSize({width:390,height:844});
     await page.locator(".home-watch-reference > summary").click();
     await page.screenshot({path:"/tmp/home-watch-mobile.png",fullPage:true});
+    // One interruption can affect 30 lists for just 23 communities.
+    const check = await browser.newPage({...devices["iPhone 13"], serviceWorkers:"block"});
+    const ids = await page.evaluate(() => (window.HomeWatchlist || JSON.parse(document.querySelector("#home-watchlist").textContent))
+      .communities.filter(g=>g.tier==="primary").map(g=>g.id));
+    const previous = new Date(Date.now()-86400000).toISOString();
+    const failed = (id,name,errorType) => ({id,name,ok:false,url:"https://m.fang.com/",checkedAt:previous,
+      pages:[{ok:false,errorType}]});
+    const report = {schema:1,updatedAt:now,coverage:"范围",sources:[
+      ...ids.map((id,i)=>failed("resale-watch-"+id, "房天下 · "+id, i < 4 ? "URLError" : "HostSkipped")),
+      ...ids.slice(0,7).map(id=>failed("resale-iw-"+id,"我爱我家 · "+id,"HTTPError"))],
+      items:[{...row("last","紫郡东苑",139,350),stale:true,checkedAt:previous,source:"resale-watch-zijundongyuan"}]};
+    await check.route("**/data/home-candidates.json",r=>r.fulfill({json:report}));
+    await check.goto(base+"/homes/");
+    await check.evaluate(()=>window.homeCandidatesReady);
+    const headline = check.locator("#candidate-message"), issues = check.locator("#candidate-issues");
+    assert.match(await headline.innerText(), /今日未能更新，暂显示上次房源/);
+    assert.doesNotMatch(await headline.innerText(),/30 个|19 个|近 7 天/);
+    assert.equal(await issues.locator("div").isVisible(),false);
+    await issues.locator("summary").click();
+    assert.match(await issues.innerText(), /23 个小区中，0 个/);
+    assert.match(await issues.innerText(), /30 个列表未完整更新，.*19 个因同站连续连接失败跳过/);
+    assert.match(await issues.innerText(), /近 7 天变化暂不统计/);
+    assert.equal(await check.locator("#candidate-changes").isVisible(),false);
+    for(const s of report.sources.slice(0,23)) Object.assign(s,{ok:true,checkedAt:now,pages:[]});
+    Object.assign(report.items[0],{stale:false,checkedAt:now});
+    await check.evaluate(()=>document.querySelector("#candidate-refresh").click());
+    await check.waitForFunction(()=>document.querySelector("#candidate-issues").textContent.includes("23 个已核对"));
+    assert.doesNotMatch(await headline.innerText(),/未能更新|未更新|上次房源/);
+    assert.match(await issues.innerText(),/7 个列表未完整更新/);
+    assert.match(await issues.innerText(),/部分平台未更新/);
+    await check.close();
     await page.evaluate(()=>navigator.serviceWorker.ready);
     await page.waitForFunction(()=>document.querySelector("#offline-status").dataset.state==="ready");
     await page.unroute("**/data/home-candidates.json");

@@ -1,0 +1,12 @@
+[Unit]
+Description=Check for a morning housing interruption, with spare slots for a busy host
+
+[Timer]
+OnCalendar=*-*-* 09:45:00 Asia/Shanghai
+OnCalendar=*-*-* 10:30:00 Asia/Shanghai
+OnCalendar=*-*-* 11:15:00 Asia/Shanghai
+OnCalendar=*-*-* 13:30:00 Asia/Shanghai
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

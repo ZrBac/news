@@ -358,6 +358,9 @@
 .home-page .home-views [aria-pressed=true] { color: var(--accent); border-color: currentColor; font-weight: 600; }
 #candidate-requirements, #candidate-message { font-size: 12px; line-height: 1.6; margin: 10px 0; }
 #candidate-message:empty { display: none; }
+#candidate-issues { margin: 4px 0 10px; line-height: 1.65; }
+#candidate-issues summary { padding: 5px 0; cursor: pointer; }
+#candidate-issues p { margin: 5px 0; }
 #candidate-compare { position: sticky; top: 58px; z-index: 4; background: var(--paper); border-block: 1px solid var(--line); }
 #candidate-compare summary { cursor: pointer; padding: 12px 0; color: var(--accent); }
 .compare-scroll { overflow: auto; max-height: 54vh; }

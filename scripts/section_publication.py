@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import collect_news as news
+from home_recovery import supplement
 from collect_home_candidates import public_snapshot, BEIJING
 from previous_snapshot import restore, validate
 from site_config import site_url
@@ -78,7 +79,7 @@ def recover_listings(now, patch):
     if not 15 <= local.hour <= 21:
         return
     try:
-        packet = previous('home-candidates')
+        packet = supplement(previous('home-candidates'), now)
         checked = stamp(packet.get('updatedAt'))
         if not checked:
             return
@@ -252,6 +253,7 @@ def main():
         if 'homes' in part and newer(part['homes']['updatedAt'], homes['updatedAt']):
             homes = public_snapshot(part['homes'])
     now = datetime.now(timezone.utc)
+    homes = supplement(homes, now)
     base['updatedAt'] = news.iso(now)
     validate(base, now)
     for filename, value in [('news',base),('home-candidates',homes)]:

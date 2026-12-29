@@ -235,23 +235,24 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8769";
     });
     const duplicatePage = await duplicateContext.newPage();
     const sample = structuredClone(latest);
-    sample.archive = { pages: [], loaded: 0, total: sample.articles.length };
-    const secondSource = sample.sources.find(
-      (source) => source.id !== sample.articles[0].sourceId,
-    ).id;
-    sample.articles[0] = {
-      ...sample.articles[0],
+    // Build two independent reports. A live lead story can already include
+    // alternate reports, an original URL, trend signals and an event group.
+    const [first, second] = sample.sources.filter(s => s.category === "general");
+    const secondSource = second.id;
+    const story = {
+      id: "first-report",
+      category: "general",
+      sourceId: first.id,
       title: "测试：同一条新闻",
+      excerpt: "",
+      publishedAt: sample.articles[0].publishedAt,
       url: "https://one.example.test/story",
     };
-    // This fabricated headline must not inherit today's real AI event group.
-    delete sample.articles[0].editorial;
-    sample.articles[1] = {
-      ...sample.articles[0],
-      id: "second-report",
-      url: "https://two.example.test/story",
-      sourceId: secondSource,
-    };
+    sample.articles = [
+      story,
+      { ...story, id: "second-report", url: "https://two.example.test/story", sourceId: secondSource },
+    ];
+    sample.archive = { pages: [], loaded: 0, total: sample.articles.length };
     await duplicatePage.route("**/data/reader.json*", (route) =>
       route.fulfill({ json: sample }),
     );
@@ -272,6 +273,8 @@ const base = process.env.NEWS_BASE_URL || "http://127.0.0.1:8769";
       .locator(".article-reports");
     await reports.locator("summary").click();
     assert.equal(await reports.locator("a").count(), 1);
+    assert.equal(await duplicatePage.locator(".article h3 a").first().getAttribute("href"), story.url);
+    assert.equal(await reports.locator("a").getAttribute("href"), sample.articles[1].url);
     await openNewsFilters(duplicatePage);
     await duplicatePage.selectOption("#source-filter", secondSource);
     assert.equal(
